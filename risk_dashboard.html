@@ -4933,6 +4933,31 @@ async function deletePerformanceEntry(id) {
 let selectedEvaluationBatchId = "latest";
 let selectedEvaluationBatchIds = new Set();
 
+// Assign stable month-based names: DEC-01, JAN-01, etc.
+function getEvaluationBatchNameMap(batchEntries) {
+    const monthNames = ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+    const chronological = [...(batchEntries || [])].sort((a,b) =>
+        String(a.occurredOn || "").localeCompare(String(b.occurredOn || "")) ||
+        String(a.createdAt || "").localeCompare(String(b.createdAt || "")) ||
+        String(a.id).localeCompare(String(b.id))
+    );
+    const counts = new Map();
+    const names = new Map();
+    chronological.forEach(batch => {
+        const date = String(batch.occurredOn || "");
+        const monthKey = date.slice(0,7);
+        if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+            names.set(String(batch.id), "BATCH-" + String(batch.id).slice(-4));
+            return;
+        }
+        const number = (counts.get(monthKey) || 0) + 1;
+        counts.set(monthKey, number);
+        const month = Number(monthKey.slice(5,7));
+        names.set(String(batch.id), `${monthNames[month-1]}-${String(number).padStart(2,"0")}`);
+    });
+    return names;
+}
+
 function setEvaluationBatchView(value) {
     selectedEvaluationBatchId = String(value || "latest");
     if (selectedEvaluationBatchId !== "custom") selectedEvaluationBatchIds.clear();
@@ -4971,6 +4996,7 @@ function renderEvaluationBatchPicker(batchEntries) {
         String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
     );
     const latest = sorted[0] || null;
+    const batchNames = getEvaluationBatchNameMap(sorted);
     if (selectedEvaluationBatchId !== "custom" && selectedEvaluationBatchId !== "latest" &&
         selectedEvaluationBatchId !== "all" &&
         !sorted.some(batch => String(batch.id) === selectedEvaluationBatchId)) selectedEvaluationBatchId = "latest";
@@ -4981,12 +5007,12 @@ function renderEvaluationBatchPicker(batchEntries) {
     const selected = selectedEvaluationBatchId === "latest" ? latest :
         sorted.find(batch => String(batch.id) === selectedEvaluationBatchId);
     select.innerHTML = `<option value="latest">Latest Batch (Default)</option>` +
-        sorted.map((batch, index) => `<option value="${escapeHtml(String(batch.id))}">${escapeHtml("Batch " + (sorted.length-index) + " · " + (batch.occurredOn || "No date") + " · " + Number(batch.quantity || 1) + " evals")}</option>`).join("") +
+        sorted.map(batch => `<option value="${escapeHtml(String(batch.id))}">${escapeHtml((batchNames.get(String(batch.id)) || "BATCH") + " · " + (batch.occurredOn || "No date") + " · " + Number(batch.quantity || 1) + " evals")}</option>`).join("") +
         `<option value="all">All Batches (Combined)</option>` +
         (selectedEvaluationBatchId === "custom" ? `<option value="custom">Selected Batches (Combined)</option>` : "");
     select.value = selectedEvaluationBatchId;
     list.innerHTML = sorted.map((batch, index) => {
-        const label = `Batch ${sorted.length-index} · ${batch.occurredOn || "No date"} · ${Number(batch.quantity || 1)} evals`;
+        const label = `${batchNames.get(String(batch.id)) || "BATCH"} · ${batch.occurredOn || "No date"} · ${Number(batch.quantity || 1)} evals`;
         const active = selectedEvaluationBatchId === "custom" ? selectedEvaluationBatchIds.has(String(batch.id)) :
             selected && String(selected.id) === String(batch.id);
         return `<button class="${active ? "small-btn" : "secondary-btn"}" onclick="setEvaluationBatchView('${String(batch.id).replace(/'/g,"")}')">${escapeHtml(label)}</button>`;
@@ -4999,7 +5025,7 @@ function renderEvaluationBatchPicker(batchEntries) {
     }
     if (selection) selection.innerHTML = sorted.map(batch => `<label style="display:inline-flex;gap:6px;align-items:center;padding:5px 9px;border:1px solid var(--border-color,#555);border-radius:8px">
         <input type="checkbox" ${selectedEvaluationBatchIds.has(String(batch.id)) ? "checked" : ""} onchange="toggleEvaluationBatch('${String(batch.id).replace(/'/g,"")}',this.checked)">
-        ${escapeHtml((batch.occurredOn || "No date") + " · " + Number(batch.quantity || 1) + " evals")}
+        ${escapeHtml((batchNames.get(String(batch.id)) || "BATCH") + " · " + (batch.occurredOn || "No date") + " · " + Number(batch.quantity || 1) + " evals")}
     </label>`).join("");
     const visible = selectedEvaluationBatchId === "all" ? sorted :
         selectedEvaluationBatchId === "custom" ? sorted.filter(batch => selectedEvaluationBatchIds.has(String(batch.id))) :
@@ -5159,13 +5185,15 @@ function renderPerformancePeriodReport() {
         const monday = startOfWeek(dateKey(entry));
         return monday.toISOString().slice(0,10);
     };
+    const batchNameMap = getEvaluationBatchNameMap((performanceEntries || []).filter(entry => entry.entryType === "eval_purchase"));
     const groups = new Map();
     (performanceEntries || []).forEach(entry => {
         const key = keyFor(entry);
-        if (!groups.has(key)) groups.set(key, { period:key, batches:0, evals:0, passed:0, failed:0, running:0, spent:0, payouts:0, sim:0 });
+        if (!groups.has(key)) groups.set(key, { period:key, batches:0, batchNames:[], evals:0, passed:0, failed:0, running:0, spent:0, payouts:0, sim:0 });
         const group = groups.get(key);
         if (entry.entryType === "eval_purchase") {
             group.batches += 1;
+            group.batchNames.push(batchNameMap.get(String(entry.id)) || "BATCH");
             group.evals += Number(entry.quantity || 1);
             group.passed += Number(entry.passed || 0);
             group.failed += Number(entry.failed || 0);
@@ -5187,7 +5215,7 @@ function renderPerformancePeriodReport() {
     target.innerHTML = `<table style="min-width:650px"><thead><tr><th>Period</th><th>Batches</th><th>Total</th><th>Passed</th><th>Failed</th><th>Running</th><th>Pass Rate</th><th>Batch Cost / Total Spent</th><th>Payouts</th><th>Net</th></tr></thead><tbody>${
         rows.map(row => `<tr>
             <td>${escapeHtml(mode === "week" ? "Week of " + row.period : row.period)}</td>
-            <td>${row.batches}</td>
+            <td>${row.batches}${row.batchNames.length ? `<div style="font-size:11px;opacity:.8;margin-top:4px">${escapeHtml(row.batchNames.join(", "))}</div>` : ""}</td>
             <td>${row.evals}</td>
             <td>${row.passed}</td>
             <td>${row.failed}</td>
