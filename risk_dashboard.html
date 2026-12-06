@@ -484,6 +484,42 @@ badge.eval{
 
 }
 
+
+/* PERFORMANCE DASHBOARD */
+.performance-title{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+.performance-title h2{margin:0;letter-spacing:1px}
+.performance-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.performance-card{background:#0d1929;border:1px solid #1e7180;border-radius:12px;padding:16px;box-shadow:0 0 10px rgba(0,214,255,.08)}
+.performance-card.green{border-color:#188c58;box-shadow:0 0 10px rgba(0,255,130,.08)}
+.performance-card h3{font-size:13px;letter-spacing:1px;color:#8eeaff;margin:0 0 15px}
+.performance-card.green h3{color:#75e9a9}
+.performance-metric{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid rgba(255,255,255,.06)}
+.performance-metric:last-child{border-bottom:0}
+.performance-metric span{color:#dce5f4;font-size:13px}
+.performance-metric small{display:block;color:#8292a9;font-size:11px;margin-top:4px}
+.performance-metric strong{font-size:17px;white-space:nowrap}
+.performance-hero{background:#0d1929;border:1px solid #1e9cb2;border-radius:12px;padding:20px;margin-bottom:14px;box-shadow:0 0 14px rgba(0,214,255,.12)}
+.performance-hero small{color:#8fa4ba;letter-spacing:2px;font-size:11px}
+.performance-hero strong{display:block;font-size:36px;color:#21d879;text-shadow:0 0 12px rgba(33,216,121,.35);margin:6px 0}
+.performance-muted{color:#8fa0b8;font-size:12px}
+.performance-progress{height:8px;background:#273449;border-radius:10px;overflow:hidden;margin:8px 0}
+.performance-progress span{display:block;height:100%;background:linear-gradient(90deg,#15c9e8,#27d879);border-radius:10px}
+.performance-chart{background:#0d1929;border:1px solid #1e7180;border-radius:12px;padding:16px;margin-top:14px}
+.performance-chart canvas{width:100%;height:240px;display:block}
+.performance-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;align-items:end}
+.performance-form .form-group{margin:0}
+.performance-form button{min-height:42px}
+.performance-inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.performance-pill{display:inline-block;padding:4px 8px;border-radius:20px;background:#173449;color:#8eeaff;font-size:11px}
+.performance-pill.payout{background:#3c351b;color:#f4d27a}
+.performance-pill.expense{background:#40232a;color:#ff9ba8}
+.performance-pill.pass{background:#173d2c;color:#75e9a9}
+.performance-pill.fail{background:#40232a;color:#ff9ba8}
+.performance-error{background:#40232a;border:1px solid #9f4350;color:#ffb2bb;padding:12px;border-radius:8px;margin-bottom:12px}
+.performance-success{background:#173d2c;border:1px solid #267b51;color:#91edb6;padding:12px;border-radius:8px;margin-bottom:12px}
+@media(max-width:850px){.performance-grid{grid-template-columns:1fr 1fr}.performance-form{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.performance-grid{grid-template-columns:1fr}.performance-form{grid-template-columns:1fr}.performance-hero strong{font-size:29px}}
+
 </style>
 
 </head>
@@ -613,6 +649,12 @@ badge.eval{
             onclick="openTab('dashboard',this)"
         >
             Dashboard
+        </button>
+
+        <button
+            onclick="openTab('performance',this)"
+        >
+            Profit Dashboard
         </button>
 
         <button
@@ -868,6 +910,149 @@ badge.eval{
 
 
     <!-- ================= RULES ================= -->
+
+
+    <!-- ================= PROFIT / PERFORMANCE DASHBOARD ================= -->
+    <div id="performance" class="tab">
+
+        <div class="performance-title">
+            <h2>PROFIT & PERFORMANCE</h2>
+            <div class="performance-inline">
+                <span class="performance-pill">Supabase Synced</span>
+                <button class="secondary-btn" onclick="refreshPerformance()">Refresh</button>
+            </div>
+        </div>
+
+        <div id="performanceNotice"></div>
+
+        <div class="performance-hero">
+            <small>NET PROFIT · ALL TIME</small>
+            <strong id="pNetProfit">$0.00</strong>
+            <div class="performance-muted" id="pNetSubtext">Payouts received minus total expenses</div>
+        </div>
+
+        <div class="performance-grid">
+            <div class="performance-card">
+                <h3>EVALUATIONS</h3>
+                <div class="performance-metric">
+                    <div><span>Pass rate</span><small id="pPassSub">0 passed of 0 completed attempts</small></div>
+                    <strong id="pPassRate">0%</strong>
+                </div>
+                <div class="performance-progress"><span id="pPassBar" style="width:0%"></span></div>
+                <div class="performance-muted" id="pEvalCounts">Passed 0 · Failed 0 · Running 0</div>
+                <div class="performance-metric">
+                    <div><span>Attempts</span><small id="pAttemptsSub">Includes resets</small></div>
+                    <strong id="pAttempts">0</strong>
+                </div>
+                <div class="performance-metric">
+                    <div><span>Cost per pass</span><small>Total spend ÷ passes</small></div>
+                    <strong id="pCostPass">$0</strong>
+                </div>
+            </div>
+
+            <div class="performance-card">
+                <h3>FUNDED</h3>
+                <div class="performance-metric">
+                    <div><span>Funded accounts</span><small>Based on your Risk Dashboard roster</small></div>
+                    <strong id="pFundedAccounts">0</strong>
+                </div>
+                <div class="performance-metric">
+                    <div><span>Accounts paid out</span><small>Funded accounts with at least one payout</small></div>
+                    <strong id="pPaidOut">0</strong>
+                </div>
+                <div class="performance-metric">
+                    <div><span>Paid-out rate</span><small>Paid-out funded accounts ÷ funded accounts</small></div>
+                    <strong id="pPaidRate">0%</strong>
+                </div>
+                <div class="performance-metric">
+                    <div><span>Eval → payout</span><small>Passed evaluations with a linked payout</small></div>
+                    <strong id="pEvalPayout">0%</strong>
+                </div>
+                <div class="performance-metric">
+                    <div><span>Sim profit</span><small>Manually recorded simulated profit</small></div>
+                    <strong id="pSimProfit">$0</strong>
+                </div>
+            </div>
+
+            <div class="performance-card green">
+                <h3>MONEY</h3>
+                <div class="performance-metric">
+                    <div><span>Total spent</span><small>Evaluation fees, resets and other expenses</small></div>
+                    <strong id="pTotalSpent">$0.00</strong>
+                </div>
+                <div class="performance-metric">
+                    <div><span>Payouts received</span><small>Money received from prop firms</small></div>
+                    <strong id="pPayouts">$0.00</strong>
+                </div>
+                <div class="performance-metric">
+                    <div><span>Last 30 days spent</span><small id="pLast30Sub">Recent expenses</small></div>
+                    <strong id="pLast30">$0.00</strong>
+                </div>
+                <div class="performance-metric">
+                    <div><span>Avg spent per month</span><small>Average across recorded months</small></div>
+                    <strong id="pMonthlyAvg">$0.00</strong>
+                </div>
+                <div class="performance-metric">
+                    <div><span>Payouts + sim</span><small>Received payouts plus simulated profit</small></div>
+                    <strong id="pPayoutsSim">$0.00</strong>
+                </div>
+            </div>
+        </div>
+
+        <div class="performance-chart">
+            <div class="performance-title">
+                <h3 style="margin:0;color:#a9dce8;font-size:13px;letter-spacing:1px">SPENT VS. PAYOUTS · BY YEAR</h3>
+                <div class="performance-muted">🟥 Spent &nbsp; 🟨 Payouts</div>
+            </div>
+            <canvas id="performanceChart" width="1000" height="300"></canvas>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+            <h2>Add Performance Record</h2>
+            <div class="notice">Record evaluation outcomes, fees, payouts and simulated profit here. Link payouts to an account to calculate paid-out account metrics.</div>
+            <div class="performance-form">
+                <div class="form-group">
+                    <label>Record type</label>
+                    <select id="perfType" onchange="updatePerformanceForm()">
+                        <option value="expense">Expense / Fee</option>
+                        <option value="eval_pass">Evaluation Passed</option>
+                        <option value="eval_fail">Evaluation Failed</option>
+                        <option value="eval_running">Evaluation Running</option>
+                        <option value="eval_reset">Evaluation Reset</option>
+                        <option value="payout">Payout Received</option>
+                        <option value="sim_profit">Simulated Profit</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Amount ($)</label>
+                    <input id="perfAmount" type="number" min="0" step="0.01" placeholder="0.00">
+                </div>
+                <div class="form-group">
+                    <label>Related account (optional)</label>
+                    <select id="perfAccount"><option value="">No account linked</option></select>
+                </div>
+                <div class="form-group">
+                    <label>Date</label>
+                    <input id="perfDate" type="date">
+                </div>
+                <div class="form-group" style="grid-column:1/-1">
+                    <label>Note / Prop firm (optional)</label>
+                    <input id="perfNote" maxlength="250" placeholder="e.g. Topstep 50K evaluation fee">
+                </div>
+                <button class="primary-btn" onclick="addPerformanceEntry()">Save Record</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="performance-title">
+                <h2 style="margin:0">Performance Records</h2>
+                <span class="performance-muted" id="pRecordCount">0 records</span>
+            </div>
+            <div id="performanceTable" class="table-wrapper">
+                <div class="empty">Loading performance records...</div>
+            </div>
+        </div>
+    </div>
 
     <div
         id="rules"
@@ -1417,6 +1602,7 @@ let data = {
 };
 
 let authMode = "login";
+let performanceEntries = [];
 
 let editingRuleIndex = null;
 
@@ -1437,6 +1623,8 @@ document.addEventListener(
         initializeAuth();
 
         calculateRisk();
+        const dateInput = document.getElementById("perfDate");
+        if (dateInput) dateInput.value = new Date().toISOString().slice(0,10);
 
     }
 );
@@ -1604,8 +1792,18 @@ async function startCloudApp(
 
         await loadCloudData();
 
+        // Performance records are stored in their own table.
+        // If the SQL setup has not been run yet, keep the Risk Dashboard usable.
+        try {
+            await loadPerformanceEntries();
+        } catch (performanceError) {
+            console.warn("Performance module is not configured yet:", performanceError);
+            performanceEntries = [];
+            showPerformanceNotice("Performance table is not ready. Run the supplied Supabase SQL setup once, then refresh this page.", true);
+        }
 
         renderAll();
+        renderPerformanceDashboard();
 
 
         updateAccountRulePreview();
@@ -1906,6 +2104,7 @@ async function logout(){
         rules:[],
         accounts:[]
     };
+    performanceEntries = [];
 
     showLogin();
 
@@ -2132,6 +2331,10 @@ function openTab(tabId,button){
 
 
     button.classList.add("active");
+    if (tabId === "performance") {
+        renderPerformanceDashboard();
+        setTimeout(drawPerformanceChart, 0);
+    }
 
 }
 
@@ -2156,6 +2359,8 @@ function renderAll(){
     updateStats();
 
     calculateRisk();
+
+    renderPerformanceDashboard();
 
 }
 
@@ -2718,6 +2923,7 @@ async function addAccount(){
     renderAccounts();
 
     updateStats();
+    renderPerformanceDashboard();
 
 }
 
@@ -4354,6 +4560,318 @@ function calculateRisk(){
 
 }
 
+
+
+
+/* =========================================================
+   PROFIT / PERFORMANCE MODULE
+   Requires public.performance_entries table (SQL supplied separately).
+========================================================= */
+
+const PERFORMANCE_TYPES = {
+    expense: "Expense / Fee",
+    eval_pass: "Evaluation Passed",
+    eval_fail: "Evaluation Failed",
+    eval_running: "Evaluation Running",
+    eval_reset: "Evaluation Reset",
+    payout: "Payout Received",
+    sim_profit: "Simulated Profit"
+};
+
+function money(value) {
+    return "$" + Number(value || 0).toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+    });
+}
+
+function showPerformanceNotice(message, isError=false) {
+    const el = document.getElementById("performanceNotice");
+    if (!el) return;
+    el.innerHTML = `<div class="${isError ? "performance-error" : "performance-success"}">${escapeHtml(message)}</div>`;
+}
+
+function clearPerformanceNotice() {
+    const el = document.getElementById("performanceNotice");
+    if (el) el.innerHTML = "";
+}
+
+function updatePerformanceForm() {
+    const type = document.getElementById("perfType").value;
+    const amount = document.getElementById("perfAmount");
+    if (["eval_pass","eval_fail","eval_running"].includes(type)) {
+        amount.value = "0";
+        amount.placeholder = "0.00 (optional)";
+    } else {
+        amount.placeholder = "0.00";
+    }
+}
+
+async function loadPerformanceEntries() {
+    if (!currentSession) throw new Error("Please login first.");
+    const { data: rows, error } = await supabaseClient
+        .from("performance_entries")
+        .select("*")
+        .eq("user_id", currentSession.user.id)
+        .order("occurred_on", { ascending: false })
+        .order("created_at", { ascending: false });
+    if (error) throw error;
+    performanceEntries = (rows || []).map(row => ({
+        id: row.id,
+        entryType: row.entry_type,
+        amount: Number(row.amount || 0),
+        accountId: row.account_id || "",
+        note: row.note || "",
+        occurredOn: row.occurred_on
+    }));
+    renderPerformanceDashboard();
+}
+
+async function refreshPerformance() {
+    try {
+        clearPerformanceNotice();
+        await loadPerformanceEntries();
+        showPerformanceNotice("Performance data refreshed.");
+    } catch (error) {
+        showPerformanceNotice("Could not refresh performance data: " + error.message, true);
+    }
+}
+
+function populatePerformanceAccounts() {
+    const select = document.getElementById("perfAccount");
+    if (!select) return;
+    const previous = select.value;
+    select.innerHTML = '<option value="">No account linked</option>';
+    (data.accounts || []).forEach(account => {
+        const option = document.createElement("option");
+        option.value = account.id;
+        option.textContent = `${account.firm} · $${Number(account.size).toLocaleString()} · ${account.accountNumber || account.stage}`;
+        select.appendChild(option);
+    });
+    if ([...select.options].some(option => option.value === previous)) select.value = previous;
+}
+
+async function addPerformanceEntry() {
+    if (!currentSession) return alert("Please login first.");
+    const entryType = document.getElementById("perfType").value;
+    const amount = Number(document.getElementById("perfAmount").value || 0);
+    const accountId = document.getElementById("perfAccount").value || null;
+    const occurredOn = document.getElementById("perfDate").value;
+    const note = document.getElementById("perfNote").value.trim();
+
+    if (!PERFORMANCE_TYPES[entryType]) return alert("Select a valid record type.");
+    if (!occurredOn) return alert("Please select a date.");
+    if (!Number.isFinite(amount) || amount < 0) return alert("Enter a valid non-negative amount.");
+    if (["expense","payout","sim_profit"].includes(entryType) && amount <= 0) {
+        return alert("Enter an amount greater than zero for this record type.");
+    }
+
+    const payload = {
+        user_id: currentSession.user.id,
+        entry_type: entryType,
+        amount,
+        account_id: accountId,
+        note,
+        occurred_on: occurredOn
+    };
+
+    const { data: inserted, error } = await supabaseClient
+        .from("performance_entries")
+        .insert(payload)
+        .select()
+        .single();
+
+    if (error) {
+        showPerformanceNotice("Save failed: " + error.message + ". Check that the Supabase SQL setup and RLS policies are installed.", true);
+        return;
+    }
+
+    performanceEntries.unshift({
+        id: inserted.id,
+        entryType: inserted.entry_type,
+        amount: Number(inserted.amount || 0),
+        accountId: inserted.account_id || "",
+        note: inserted.note || "",
+        occurredOn: inserted.occurred_on
+    });
+
+    document.getElementById("perfAmount").value = "";
+    document.getElementById("perfNote").value = "";
+    clearPerformanceNotice();
+    renderPerformanceDashboard();
+    showPerformanceNotice("Record saved to Supabase.");
+}
+
+async function deletePerformanceEntry(id) {
+    if (!currentSession || !confirm("Delete this performance record?")) return;
+    const { error } = await supabaseClient
+        .from("performance_entries")
+        .delete()
+        .eq("id", id)
+        .eq("user_id", currentSession.user.id);
+    if (error) {
+        showPerformanceNotice("Delete failed: " + error.message, true);
+        return;
+    }
+    performanceEntries = performanceEntries.filter(entry => String(entry.id) !== String(id));
+    renderPerformanceDashboard();
+    showPerformanceNotice("Record deleted.");
+}
+
+function renderPerformanceDashboard() {
+    if (!document.getElementById("performance")) return;
+    populatePerformanceAccounts();
+
+    const entries = performanceEntries || [];
+    const byType = type => entries.filter(entry => entry.entryType === type);
+    const sumType = type => byType(type).reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+
+    const passed = byType("eval_pass").length;
+    const failed = byType("eval_fail").length;
+    const running = byType("eval_running").length;
+    const resets = byType("eval_reset").length;
+    const completed = passed + failed;
+    const attempts = completed + running + resets;
+    const passRate = completed ? passed / completed * 100 : 0;
+
+    const totalSpent = sumType("expense") + sumType("eval_reset");
+    const payouts = sumType("payout");
+    const simProfit = sumType("sim_profit");
+    const netProfit = payouts + simProfit - totalSpent;
+    const fundedAccounts = (data.accounts || []).filter(account => account.stage !== "Evaluation");
+    const payoutAccountIds = new Set(byType("payout").filter(entry => entry.accountId).map(entry => String(entry.accountId)));
+    const paidOutAccounts = fundedAccounts.filter(account => payoutAccountIds.has(String(account.id))).length;
+    const paidRate = fundedAccounts.length ? paidOutAccounts / fundedAccounts.length * 100 : 0;
+    const passedAccountIds = new Set(byType("eval_pass").filter(entry => entry.accountId).map(entry => String(entry.accountId)));
+    const evalPayoutCount = fundedAccounts.filter(account => payoutAccountIds.has(String(account.id)) && passedAccountIds.has(String(account.id))).length;
+    const evalPayoutRate = passed ? evalPayoutCount / passed * 100 : 0;
+
+    const now = new Date();
+    const cutoff = new Date(now);
+    cutoff.setDate(cutoff.getDate() - 30);
+    const last30 = entries.filter(entry => ["expense","eval_reset"].includes(entry.entryType) && new Date(entry.occurredOn + "T23:59:59") >= cutoff)
+        .reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+
+    const datedExpenses = entries.filter(entry => ["expense","eval_reset"].includes(entry.entryType) && entry.amount > 0);
+    let monthlyAvg = 0;
+    if (datedExpenses.length) {
+        const monthKeys = datedExpenses.map(entry => entry.occurredOn.slice(0,7)).sort();
+        const first = new Date(monthKeys[0] + "-01T00:00:00");
+        const monthSpan = Math.max(1, (now.getFullYear() - first.getFullYear()) * 12 + now.getMonth() - first.getMonth() + 1);
+        monthlyAvg = totalSpent / monthSpan;
+    }
+
+    const setText = (id, value) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = value;
+    };
+    setText("pNetProfit", money(netProfit));
+    setText("pNetSubtext", `Payouts ${money(payouts)} + sim profit ${money(simProfit)} − spent ${money(totalSpent)}`);
+    setText("pPassRate", passRate.toFixed(1) + "%");
+    setText("pPassSub", `${passed} passed of ${completed} completed attempts`);
+    setText("pEvalCounts", `Passed ${passed} · Failed ${failed} · Running ${running}`);
+    const bar = document.getElementById("pPassBar");
+    if (bar) bar.style.width = Math.max(0, Math.min(100, passRate)) + "%";
+    setText("pAttempts", String(attempts));
+    setText("pAttemptsSub", `${resets} resets recorded`);
+    setText("pCostPass", money(passed ? totalSpent / passed : 0));
+    setText("pFundedAccounts", String(fundedAccounts.length));
+    setText("pPaidOut", String(paidOutAccounts));
+    setText("pPaidRate", paidRate.toFixed(1) + "%");
+    setText("pEvalPayout", evalPayoutRate.toFixed(1) + "%");
+    setText("pSimProfit", money(simProfit));
+    setText("pTotalSpent", money(totalSpent));
+    setText("pPayouts", money(payouts));
+    setText("pLast30", money(last30));
+    setText("pLast30Sub", "Last 30 calendar days");
+    setText("pMonthlyAvg", money(monthlyAvg));
+    setText("pPayoutsSim", money(payouts + simProfit));
+    setText("pRecordCount", `${entries.length} records`);
+
+    const table = document.getElementById("performanceTable");
+    if (table) {
+        if (!entries.length) {
+            table.innerHTML = '<div class="empty">No performance records yet. Add your first record above.</div>';
+        } else {
+            const sorted = [...entries].sort((a,b) => String(b.occurredOn).localeCompare(String(a.occurredOn)));
+            table.innerHTML = `<table style="min-width:760px"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Account</th><th>Note</th><th>Action</th></tr></thead><tbody>${
+                sorted.map(entry => {
+                    const account = (data.accounts || []).find(item => String(item.id) === String(entry.accountId));
+                    const typeClass = entry.entryType === "payout" ? "payout" :
+                        entry.entryType === "expense" || entry.entryType === "eval_reset" ? "expense" :
+                        entry.entryType === "eval_pass" ? "pass" :
+                        entry.entryType === "eval_fail" ? "fail" : "";
+                    const amountText = entry.amount ? money(entry.amount) : "—";
+                    return `<tr>
+                        <td>${escapeHtml(entry.occurredOn || "")}</td>
+                        <td><span class="performance-pill ${typeClass}">${escapeHtml(PERFORMANCE_TYPES[entry.entryType] || entry.entryType)}</span></td>
+                        <td>${amountText}</td>
+                        <td>${escapeHtml(account ? `${account.firm} ${account.accountNumber || ""}` : "—")}</td>
+                        <td>${escapeHtml(entry.note || "—")}</td>
+                        <td><button class="danger-btn" onclick="deletePerformanceEntry('${String(entry.id).replace(/'/g,"")}')">Delete</button></td>
+                    </tr>`;
+                }).join("")
+            }</tbody></table>`;
+        }
+    }
+    drawPerformanceChart();
+}
+
+function drawPerformanceChart() {
+    const canvas = document.getElementById("performanceChart");
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const rect = canvas.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.max(320, rect.width || 700);
+    const height = 240;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0,0,width,height);
+
+    const years = [...new Set(performanceEntries.map(entry => String(entry.occurredOn || "").slice(0,4)).filter(y => /^\d{4}$/.test(y)))].sort();
+    const chartYears = years.length ? years : [String(new Date().getFullYear())];
+    const values = chartYears.map(year => {
+        const yearEntries = performanceEntries.filter(entry => String(entry.occurredOn || "").startsWith(year));
+        return {
+            year,
+            spent: yearEntries.filter(e => ["expense","eval_reset"].includes(e.entryType)).reduce((s,e)=>s+Number(e.amount||0),0),
+            payout: yearEntries.filter(e => e.entryType === "payout").reduce((s,e)=>s+Number(e.amount||0),0)
+        };
+    });
+    const maxValue = Math.max(100, ...values.flatMap(v => [v.spent,v.payout]));
+    const top = 20, bottom = 34, left = 54, right = 14;
+    const plotH = height - top - bottom, plotW = width - left - right;
+    ctx.font = "11px Arial";
+    ctx.textAlign = "right";
+    for (let i=0;i<=4;i++) {
+        const val = maxValue * (4-i)/4;
+        const y = top + plotH * i/4;
+        ctx.strokeStyle = "rgba(150,175,200,.16)";
+        ctx.beginPath(); ctx.moveTo(left,y); ctx.lineTo(width-right,y); ctx.stroke();
+        ctx.fillStyle = "#8fa0b8";
+        ctx.fillText(val >= 1000 ? "$"+(val/1000).toFixed(1)+"k" : "$"+Math.round(val), left-8, y+4);
+    }
+    const groupW = plotW / values.length;
+    const barW = Math.min(24, groupW * .22);
+    values.forEach((v,i) => {
+        const center = left + groupW * (i + .5);
+        const spentH = v.spent/maxValue*plotH;
+        const payoutH = v.payout/maxValue*plotH;
+        ctx.fillStyle = "#ff626f";
+        ctx.fillRect(center-barW-2, top+plotH-spentH, barW, spentH);
+        ctx.fillStyle = "#e8c56b";
+        ctx.fillRect(center+2, top+plotH-payoutH, barW, payoutH);
+        ctx.fillStyle = "#8fa0b8";
+        ctx.textAlign = "center";
+        ctx.fillText(v.year, center, height-10);
+    });
+}
+
+window.addEventListener("resize", () => {
+    if (document.getElementById("performance")?.classList.contains("active")) drawPerformanceChart();
+});
 
 
 /* =========================================================
