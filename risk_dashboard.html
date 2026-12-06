@@ -938,12 +938,19 @@ badge.eval{
             </div>
             <div class="notice" id="evaluationBatchViewNote">Showing the latest evaluation purchase batch. Select a batch below to view it individually; Monthly and Yearly reports always combine all batches.</div>
             <div id="evaluationBatchList" class="performance-inline" style="flex-wrap:wrap;margin-top:10px"></div>
+            <div class="performance-inline" style="margin-top:12px;align-items:center">
+                <label for="evaluationBatchMonth">Combine batches for month</label>
+                <select id="evaluationBatchMonth"></select>
+                <button class="secondary-btn" onclick="combineEvaluationMonth()">Combine Month Batches</button>
+                <button class="secondary-btn" onclick="clearEvaluationBatchSelection()">Clear Selection</button>
+            </div>
+            <div id="evaluationBatchSelection" class="performance-inline" style="flex-wrap:wrap;margin-top:8px"></div>
         </div>
 
 
 
         <div class="performance-hero">
-            <small>NET PROFIT · ALL TIME</small>
+            <small id="pNetLabel">NET PROFIT · LATEST BATCH</small>
             <strong id="pNetProfit">$0.00</strong>
             <div class="performance-muted" id="pNetSubtext">Payouts received minus total expenses</div>
         </div>
@@ -4924,55 +4931,85 @@ async function deletePerformanceEntry(id) {
 
 
 let selectedEvaluationBatchId = "latest";
+let selectedEvaluationBatchIds = new Set();
 
 function setEvaluationBatchView(value) {
     selectedEvaluationBatchId = String(value || "latest");
+    if (selectedEvaluationBatchId !== "custom") selectedEvaluationBatchIds.clear();
     renderPerformanceDashboard();
 }
-
+function toggleEvaluationBatch(id, checked) {
+    if (checked) selectedEvaluationBatchIds.add(String(id));
+    else selectedEvaluationBatchIds.delete(String(id));
+    selectedEvaluationBatchId = selectedEvaluationBatchIds.size ? "custom" : "latest";
+    renderPerformanceDashboard();
+}
+function clearEvaluationBatchSelection() {
+    selectedEvaluationBatchIds.clear();
+    selectedEvaluationBatchId = "latest";
+    renderPerformanceDashboard();
+}
+function combineEvaluationMonth() {
+    const month = document.getElementById("evaluationBatchMonth")?.value;
+    if (!month) return;
+    const matches = (performanceEntries || []).filter(entry =>
+        entry.entryType === "eval_purchase" && String(entry.occurredOn || "").slice(0,7) === month
+    );
+    selectedEvaluationBatchIds = new Set(matches.map(entry => String(entry.id)));
+    selectedEvaluationBatchId = selectedEvaluationBatchIds.size ? "custom" : "latest";
+    renderPerformanceDashboard();
+}
 function renderEvaluationBatchPicker(batchEntries) {
     const list = document.getElementById("evaluationBatchList");
     const select = document.getElementById("evaluationBatchView");
     const note = document.getElementById("evaluationBatchViewNote");
-    if (!list || !select || !note) return;
-
+    const monthSelect = document.getElementById("evaluationBatchMonth");
+    const selection = document.getElementById("evaluationBatchSelection");
+    if (!list || !select || !note) return [];
     const sorted = [...batchEntries].sort((a,b) =>
         String(b.occurredOn || "").localeCompare(String(a.occurredOn || "")) ||
         String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
     );
     const latest = sorted[0] || null;
-    if (selectedEvaluationBatchId === "latest" && latest) {
-        // Latest remains dynamic: when a newer batch is added it becomes the default.
-    } else if (selectedEvaluationBatchId !== "latest" &&
-               !sorted.some(batch => String(batch.id) === selectedEvaluationBatchId)) {
-        selectedEvaluationBatchId = "latest";
+    if (selectedEvaluationBatchId !== "custom" && selectedEvaluationBatchId !== "latest" &&
+        selectedEvaluationBatchId !== "all" &&
+        !sorted.some(batch => String(batch.id) === selectedEvaluationBatchId)) selectedEvaluationBatchId = "latest";
+    if (selectedEvaluationBatchId === "custom") {
+        selectedEvaluationBatchIds = new Set([...selectedEvaluationBatchIds].filter(id => sorted.some(batch => String(batch.id) === id)));
+        if (!selectedEvaluationBatchIds.size) selectedEvaluationBatchId = "latest";
     }
-
-    const selected = selectedEvaluationBatchId === "latest"
-        ? latest
-        : sorted.find(batch => String(batch.id) === selectedEvaluationBatchId);
-
+    const selected = selectedEvaluationBatchId === "latest" ? latest :
+        sorted.find(batch => String(batch.id) === selectedEvaluationBatchId);
     select.innerHTML = `<option value="latest">Latest Batch (Default)</option>` +
         sorted.map((batch, index) => `<option value="${escapeHtml(String(batch.id))}">${escapeHtml("Batch " + (sorted.length-index) + " · " + (batch.occurredOn || "No date") + " · " + Number(batch.quantity || 1) + " evals")}</option>`).join("") +
-        `<option value="all">All Batches (Combined)</option>`;
+        `<option value="all">All Batches (Combined)</option>` +
+        (selectedEvaluationBatchId === "custom" ? `<option value="custom">Selected Batches (Combined)</option>` : "");
     select.value = selectedEvaluationBatchId;
-
     list.innerHTML = sorted.map((batch, index) => {
         const label = `Batch ${sorted.length-index} · ${batch.occurredOn || "No date"} · ${Number(batch.quantity || 1)} evals`;
-        const active = selected && String(selected.id) === String(batch.id);
+        const active = selectedEvaluationBatchId === "custom" ? selectedEvaluationBatchIds.has(String(batch.id)) :
+            selected && String(selected.id) === String(batch.id);
         return `<button class="${active ? "small-btn" : "secondary-btn"}" onclick="setEvaluationBatchView('${String(batch.id).replace(/'/g,"")}')">${escapeHtml(label)}</button>`;
     }).join("");
-
-    if (selectedEvaluationBatchId === "all") {
-        note.textContent = `Showing all ${sorted.length} batches combined. Monthly and Yearly reports below also combine all batches automatically.`;
-    } else if (selected) {
-        note.textContent = `Showing only ${selected.occurredOn || "undated"} batch: ${Number(selected.quantity || 1)} total · ${Number(selected.passed || 0)} passed · ${Number(selected.failed || 0)} failed · ${Number(selected.running || 0)} running · ${money(Number(selected.amount || 0))} cost.`;
-    } else {
-        note.textContent = "No evaluation purchase batches yet. Add your first batch below.";
+    const monthKeys = [...new Set(sorted.map(batch => String(batch.occurredOn || "").slice(0,7)).filter(Boolean))].sort().reverse();
+    if (monthSelect) {
+        const previousMonth = monthSelect.value;
+        monthSelect.innerHTML = monthKeys.map(key => `<option value="${key}">${key}</option>`).join("");
+        if (monthKeys.includes(previousMonth)) monthSelect.value = previousMonth;
     }
-    return selectedEvaluationBatchId === "all" ? sorted : (selected ? [selected] : []);
+    if (selection) selection.innerHTML = sorted.map(batch => `<label style="display:inline-flex;gap:6px;align-items:center;padding:5px 9px;border:1px solid var(--border-color,#555);border-radius:8px">
+        <input type="checkbox" ${selectedEvaluationBatchIds.has(String(batch.id)) ? "checked" : ""} onchange="toggleEvaluationBatch('${String(batch.id).replace(/'/g,"")}',this.checked)">
+        ${escapeHtml((batch.occurredOn || "No date") + " · " + Number(batch.quantity || 1) + " evals")}
+    </label>`).join("");
+    const visible = selectedEvaluationBatchId === "all" ? sorted :
+        selectedEvaluationBatchId === "custom" ? sorted.filter(batch => selectedEvaluationBatchIds.has(String(batch.id))) :
+        (selected ? [selected] : []);
+    if (selectedEvaluationBatchId === "all") note.textContent = `Showing all ${sorted.length} batches combined.`;
+    else if (selectedEvaluationBatchId === "custom") note.textContent = `Showing ${visible.length} selected batches combined. Totals, pass rate, cost and net profit are combined below.`;
+    else if (selected) note.textContent = `Showing only ${selected.occurredOn || "undated"} batch: ${Number(selected.quantity || 1)} total · ${Number(selected.passed || 0)} passed · ${Number(selected.failed || 0)} failed · ${Number(selected.running || 0)} running · ${money(Number(selected.amount || 0))} cost.`;
+    else note.textContent = "No evaluation purchase batches yet. Add your first batch below.";
+    return visible;
 }
-
 
 function renderPerformanceDashboard() {
     if (!document.getElementById("performance")) return;
@@ -4997,9 +5034,13 @@ function renderPerformanceDashboard() {
     const passRate = completed ? passed / completed * 100 : 0;
 
     const totalSpent = sumType("eval_purchase") + sumType("expense") + sumType("eval_reset");
-    const payouts = sumType("payout");
-    const simProfit = sumType("sim_profit");
-    const netProfit = payouts + simProfit - totalSpent;
+    const visibleBatchCost = visibleBatchEntries.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+    const visibleBatchAccountIds = new Set(visibleBatchEntries.map(entry => String(entry.accountId || "")).filter(Boolean));
+    const payouts = byType("payout").filter(entry => entry.accountId && visibleBatchAccountIds.has(String(entry.accountId)))
+        .reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+    const simProfit = byType("sim_profit").filter(entry => entry.accountId && visibleBatchAccountIds.has(String(entry.accountId)))
+        .reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+    const netProfit = payouts + simProfit - visibleBatchCost;
     const fundedAccounts = (data.accounts || []).filter(account => account.stage !== "Evaluation");
     const payoutAccountIds = new Set(byType("payout").filter(entry => entry.accountId).map(entry => String(entry.accountId)));
     const paidOutAccounts = fundedAccounts.filter(account => payoutAccountIds.has(String(account.id))).length;
@@ -5028,7 +5069,11 @@ function renderPerformanceDashboard() {
         if (el) el.textContent = value;
     };
     setText("pNetProfit", money(netProfit));
-    setText("pNetSubtext", `Payouts ${money(payouts)} + sim profit ${money(simProfit)} − spent ${money(totalSpent)}`);
+    const netLabel = document.getElementById("pNetLabel");
+    if (netLabel) netLabel.textContent = selectedEvaluationBatchId === "all" ? "NET PROFIT · ALL BATCHES" :
+        selectedEvaluationBatchId === "custom" ? "NET PROFIT · SELECTED BATCHES" :
+        selectedEvaluationBatchId === "latest" ? "NET PROFIT · LATEST BATCH" : "NET PROFIT · SELECTED BATCH";
+    setText("pNetSubtext", `Linked payouts ${money(payouts)} + linked sim profit ${money(simProfit)} − selected batch cost ${money(visibleBatchCost)}`);
     setText("pPassRate", passRate.toFixed(1) + "%");
     setText("pPassSub", `${passed} passed of ${completed} completed attempts`);
     setText("pEvalCounts", `Passed ${passed} · Failed ${failed} · Running ${running}`);
@@ -5044,8 +5089,7 @@ function renderPerformanceDashboard() {
             : "Selected batch only");
     setText("pAttempts", String(attempts));
     setText("pAttemptsSub", `${resets} resets recorded`);
-    const visibleBatchCost = evalPurchaseEntries.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
-    setText("pCostPass", money(passed ? (visibleBatchCost + (selectedEvaluationBatchId === "all" || selectedEvaluationBatchId === "latest" ? sumType("eval_reset") : 0)) / passed : 0));
+    setText("pCostPass", money(passed ? visibleBatchCost / passed : 0));
     setText("pFundedAccounts", String(fundedAccounts.length));
     setText("pPaidOut", String(paidOutAccounts));
     setText("pPaidRate", paidRate.toFixed(1) + "%");
@@ -5118,9 +5162,10 @@ function renderPerformancePeriodReport() {
     const groups = new Map();
     (performanceEntries || []).forEach(entry => {
         const key = keyFor(entry);
-        if (!groups.has(key)) groups.set(key, { period:key, evals:0, passed:0, failed:0, running:0, spent:0, payouts:0, sim:0 });
+        if (!groups.has(key)) groups.set(key, { period:key, batches:0, evals:0, passed:0, failed:0, running:0, spent:0, payouts:0, sim:0 });
         const group = groups.get(key);
         if (entry.entryType === "eval_purchase") {
+            group.batches += 1;
             group.evals += Number(entry.quantity || 1);
             group.passed += Number(entry.passed || 0);
             group.failed += Number(entry.failed || 0);
@@ -5139,9 +5184,10 @@ function renderPerformancePeriodReport() {
         target.innerHTML = '<div class="empty">No dated records yet. Add a purchase or performance record to see reports.</div>';
         return;
     }
-    target.innerHTML = `<table style="min-width:650px"><thead><tr><th>Period</th><th>Total</th><th>Passed</th><th>Failed</th><th>Running</th><th>Pass Rate</th><th>Batch Cost / Total Spent</th><th>Payouts</th><th>Net</th></tr></thead><tbody>${
+    target.innerHTML = `<table style="min-width:650px"><thead><tr><th>Period</th><th>Batches</th><th>Total</th><th>Passed</th><th>Failed</th><th>Running</th><th>Pass Rate</th><th>Batch Cost / Total Spent</th><th>Payouts</th><th>Net</th></tr></thead><tbody>${
         rows.map(row => `<tr>
             <td>${escapeHtml(mode === "week" ? "Week of " + row.period : row.period)}</td>
+            <td>${row.batches}</td>
             <td>${row.evals}</td>
             <td>${row.passed}</td>
             <td>${row.failed}</td>
