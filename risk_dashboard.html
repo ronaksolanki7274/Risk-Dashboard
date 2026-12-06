@@ -1007,6 +1007,18 @@ badge.eval{
             <canvas id="performanceChart" width="1000" height="300"></canvas>
         </div>
 
+
+        <div class="card" style="margin-top:16px">
+            <h2>Excel Backup · Export CSV</h2>
+            <div class="notice">Download your private Supabase records as CSV files, then open each file in Excel and copy its rows into the matching sheet in the Excel backup workbook.</div>
+            <div class="performance-inline">
+                <button class="secondary-btn" onclick="exportPerformanceCsv('firms')">Download Firms CSV</button>
+                <button class="secondary-btn" onclick="exportPerformanceCsv('rules')">Download Rules CSV</button>
+                <button class="secondary-btn" onclick="exportPerformanceCsv('accounts')">Download Accounts CSV</button>
+                <button class="secondary-btn" onclick="exportPerformanceCsv('performance_entries')">Download Performance CSV</button>
+            </div>
+        </div>
+
         <div class="card" style="margin-top:16px">
             <h2>Add Performance Record</h2>
             <div class="notice">Record evaluation outcomes, fees, payouts and simulated profit here. Link payouts to an account to calculate paid-out account metrics.</div>
@@ -4561,6 +4573,57 @@ function calculateRisk(){
 }
 
 
+
+
+
+async function exportPerformanceCsv(tableName) {
+    const allowedTables = ["firms", "rules", "accounts", "performance_entries"];
+    if (!allowedTables.includes(tableName)) {
+        alert("Invalid backup table.");
+        return;
+    }
+    if (!currentSession) {
+        alert("Please login first.");
+        return;
+    }
+
+    const { data: rows, error } = await supabaseClient
+        .from(tableName)
+        .select("*")
+        .eq("user_id", currentSession.user.id)
+        .order("created_at", { ascending: true });
+
+    if (error) {
+        showPerformanceNotice("Backup export failed: " + error.message, true);
+        return;
+    }
+    if (!rows || !rows.length) {
+        showPerformanceNotice("No records found in " + tableName + ".", true);
+        return;
+    }
+
+    const headers = Object.keys(rows[0]);
+    const csvCell = value => {
+        if (value === null || value === undefined) return "";
+        const str = typeof value === "object" ? JSON.stringify(value) : String(value);
+        return '"' + str.replace(/"/g, '""') + '"';
+    };
+    const csv = [
+        headers.map(csvCell).join(","),
+        ...rows.map(row => headers.map(header => csvCell(row[header])).join(","))
+    ].join("\r\n");
+
+    const blob = new Blob(["\uFEFF" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `risk-dashboard-${tableName}-${new Date().toISOString().slice(0,10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showPerformanceNotice(tableName + " CSV backup downloaded.");
+}
 
 
 /* =========================================================
