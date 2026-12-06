@@ -941,6 +941,10 @@ badge.eval{
                 <div class="performance-progress"><span id="pPassBar" style="width:0%"></span></div>
                 <div class="performance-muted" id="pEvalCounts">Passed 0 · Failed 0 · Running 0</div>
                 <div class="performance-metric">
+                    <div><span>Evaluations purchased</span><small id="pEvalPurchaseSub">Across all purchase batches</small></div>
+                    <strong id="pEvalPurchased">0</strong>
+                </div>
+                <div class="performance-metric">
                     <div><span>Attempts</span><small id="pAttemptsSub">Includes resets</small></div>
                     <strong id="pAttempts">0</strong>
                 </div>
@@ -1009,6 +1013,23 @@ badge.eval{
 
 
         <div class="card" style="margin-top:16px">
+            <div class="performance-title">
+                <h2 style="margin:0">Daily / Weekly / Monthly / Yearly Report</h2>
+                <div class="performance-inline">
+                    <label for="performancePeriodMode">Group by</label>
+                    <select id="performancePeriodMode" onchange="renderPerformancePeriodReport()">
+                        <option value="day">Day-wise</option>
+                        <option value="week" selected>Weekly</option>
+                        <option value="month">Monthly</option>
+                        <option value="year">Yearly</option>
+                    </select>
+                </div>
+            </div>
+            <div class="notice">Each purchase is recorded separately. Reports automatically group evaluation quantity, spending, payouts and net result for the selected period.</div>
+            <div id="performancePeriodReport" class="table-wrapper"></div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
             <h2>Excel Backup · Export CSV</h2>
             <div class="notice">Download your private Supabase records as CSV files, then open each file in Excel and copy its rows into the matching sheet in the Excel backup workbook.</div>
             <div class="performance-inline">
@@ -1026,7 +1047,8 @@ badge.eval{
                 <div class="form-group">
                     <label>Record type</label>
                     <select id="perfType" onchange="updatePerformanceForm()">
-                        <option value="expense">Expense / Fee</option>
+                        <option value="eval_purchase">Evaluation Purchase (bulk)</option>
+                        <option value="expense">Other Expense / Fee</option>
                         <option value="eval_pass">Evaluation Passed</option>
                         <option value="eval_fail">Evaluation Failed</option>
                         <option value="eval_running">Evaluation Running</option>
@@ -1036,8 +1058,28 @@ badge.eval{
                     </select>
                 </div>
                 <div class="form-group">
-                    <label>Amount ($)</label>
+                    <label>Total amount ($)</label>
                     <input id="perfAmount" type="number" min="0" step="0.01" placeholder="0.00">
+                </div>
+                <div class="form-group">
+                    <label>Evaluation quantity</label>
+                    <input id="perfQuantity" type="number" min="1" step="1" value="1" placeholder="e.g. 10">
+                </div>
+                <div class="form-group">
+                    <label>Duration (days)</label>
+                    <input id="perfDuration" type="number" min="0" step="1" value="0" placeholder="e.g. 7 or 10">
+                </div>
+                <div class="form-group">
+                    <label>Passed (this batch)</label>
+                    <input id="perfPassed" type="number" min="0" step="1" value="0">
+                </div>
+                <div class="form-group">
+                    <label>Failed (this batch)</label>
+                    <input id="perfFailed" type="number" min="0" step="1" value="0">
+                </div>
+                <div class="form-group">
+                    <label>Running (this batch)</label>
+                    <input id="perfRunning" type="number" min="0" step="1" value="0">
                 </div>
                 <div class="form-group">
                     <label>Related account (optional)</label>
@@ -4602,7 +4644,9 @@ async function exportPerformanceCsv(tableName) {
         return;
     }
 
-    const headers = Object.keys(rows[0]);
+    const headers = tableName === "performance_entries"
+        ? ["id","entry_type","amount","quantity","duration_days","passed","failed","running","account_id","note","occurred_on","created_at","user_id"]
+        : Object.keys(rows[0]);
     const csvCell = value => {
         if (value === null || value === undefined) return "";
         const str = typeof value === "object" ? JSON.stringify(value) : String(value);
@@ -4632,7 +4676,8 @@ async function exportPerformanceCsv(tableName) {
 ========================================================= */
 
 const PERFORMANCE_TYPES = {
-    expense: "Expense / Fee",
+    eval_purchase: "Evaluation Purchase",
+    expense: "Other Expense / Fee",
     eval_pass: "Evaluation Passed",
     eval_fail: "Evaluation Failed",
     eval_running: "Evaluation Running",
@@ -4683,6 +4728,11 @@ async function loadPerformanceEntries() {
         id: row.id,
         entryType: row.entry_type,
         amount: Number(row.amount || 0),
+        quantity: Number(row.quantity || 1),
+        durationDays: Number(row.duration_days || 0),
+        passed: Number(row.passed || 0),
+        failed: Number(row.failed || 0),
+        running: Number(row.running || 0),
         accountId: row.account_id || "",
         note: row.note || "",
         occurredOn: row.occurred_on
@@ -4718,6 +4768,11 @@ async function addPerformanceEntry() {
     if (!currentSession) return alert("Please login first.");
     const entryType = document.getElementById("perfType").value;
     const amount = Number(document.getElementById("perfAmount").value || 0);
+    const quantity = Math.floor(Number(document.getElementById("perfQuantity").value || 1));
+    const durationDays = Math.floor(Number(document.getElementById("perfDuration").value || 0));
+    const passed = Math.floor(Number(document.getElementById("perfPassed").value || 0));
+    const failed = Math.floor(Number(document.getElementById("perfFailed").value || 0));
+    const running = Math.floor(Number(document.getElementById("perfRunning").value || 0));
     const accountId = document.getElementById("perfAccount").value || null;
     const occurredOn = document.getElementById("perfDate").value;
     const note = document.getElementById("perfNote").value.trim();
@@ -4725,14 +4780,26 @@ async function addPerformanceEntry() {
     if (!PERFORMANCE_TYPES[entryType]) return alert("Select a valid record type.");
     if (!occurredOn) return alert("Please select a date.");
     if (!Number.isFinite(amount) || amount < 0) return alert("Enter a valid non-negative amount.");
-    if (["expense","payout","sim_profit"].includes(entryType) && amount <= 0) {
+    if (!Number.isInteger(quantity) || quantity < 1) return alert("Evaluation quantity must be at least 1.");
+    if (!Number.isInteger(durationDays) || durationDays < 0) return alert("Duration must be zero or more days.");
+    if (![passed, failed, running].every(v => Number.isInteger(v) && v >= 0)) return alert("Passed, Failed and Running must be non-negative whole numbers.");
+    if (entryType === "eval_purchase" && passed + failed + running > quantity) return alert("Passed + Failed + Running cannot exceed Total Evaluations.");
+    if (["eval_purchase","expense","payout","sim_profit"].includes(entryType) && amount <= 0) {
         return alert("Enter an amount greater than zero for this record type.");
+    }
+    if (entryType === "eval_purchase" && durationDays < 1) {
+        return alert("For an evaluation purchase, enter the number of days (for example 7 or 10).");
     }
 
     const payload = {
         user_id: currentSession.user.id,
         entry_type: entryType,
         amount,
+        quantity: entryType === "eval_purchase" ? quantity : 1,
+        duration_days: entryType === "eval_purchase" ? durationDays : 0,
+        passed: entryType === "eval_purchase" ? passed : 0,
+        failed: entryType === "eval_purchase" ? failed : 0,
+        running: entryType === "eval_purchase" ? running : 0,
         account_id: accountId,
         note,
         occurred_on: occurredOn
@@ -4753,16 +4820,73 @@ async function addPerformanceEntry() {
         id: inserted.id,
         entryType: inserted.entry_type,
         amount: Number(inserted.amount || 0),
+        quantity: Number(inserted.quantity || 1),
+        durationDays: Number(inserted.duration_days || 0),
+        passed: Number(inserted.passed || 0),
+        failed: Number(inserted.failed || 0),
+        running: Number(inserted.running || 0),
         accountId: inserted.account_id || "",
         note: inserted.note || "",
         occurredOn: inserted.occurred_on
     });
 
     document.getElementById("perfAmount").value = "";
+    document.getElementById("perfQuantity").value = "1";
+    document.getElementById("perfDuration").value = "0";
+    document.getElementById("perfPassed").value = "0";
+    document.getElementById("perfFailed").value = "0";
+    document.getElementById("perfRunning").value = "0";
     document.getElementById("perfNote").value = "";
     clearPerformanceNotice();
     renderPerformanceDashboard();
     showPerformanceNotice("Record saved to Supabase.");
+}
+
+async function editEvaluationBatch(id) {
+    const batch = performanceEntries.find(entry => String(entry.id) === String(id) && entry.entryType === "eval_purchase");
+    if (!batch || !currentSession) return;
+    const total = prompt("Total evaluations in this batch:", String(batch.quantity || 1));
+    if (total === null) return;
+    const cost = prompt("Total batch cost ($):", String(batch.amount || 0));
+    if (cost === null) return;
+    const passed = prompt("Passed:", String(batch.passed || 0));
+    if (passed === null) return;
+    const failed = prompt("Failed:", String(batch.failed || 0));
+    if (failed === null) return;
+    const running = prompt("Running:", String(batch.running || 0));
+    if (running === null) return;
+    const duration = prompt("Duration in days:", String(batch.durationDays || 0));
+    if (duration === null) return;
+
+    const values = {
+        quantity: Math.floor(Number(total)),
+        amount: Number(cost),
+        passed: Math.floor(Number(passed)),
+        failed: Math.floor(Number(failed)),
+        running: Math.floor(Number(running)),
+        duration_days: Math.floor(Number(duration))
+    };
+    if (!Number.isInteger(values.quantity) || values.quantity < 1 ||
+        !Number.isFinite(values.amount) || values.amount < 0 ||
+        ![values.passed, values.failed, values.running, values.duration_days].every(v => Number.isInteger(v) && v >= 0) ||
+        values.passed + values.failed + values.running > values.quantity) {
+        alert("Invalid values. Counts must be whole numbers, cost must be non-negative, and Passed + Failed + Running cannot exceed Total.");
+        return;
+    }
+
+    const { error } = await supabaseClient.from("performance_entries")
+        .update(values).eq("id", id).eq("user_id", currentSession.user.id);
+    if (error) {
+        showPerformanceNotice("Batch update failed: " + error.message, true);
+        return;
+    }
+    Object.assign(batch, {
+        quantity: values.quantity, amount: values.amount,
+        passed: values.passed, failed: values.failed,
+        running: values.running, durationDays: values.duration_days
+    });
+    renderPerformanceDashboard();
+    showPerformanceNotice("Evaluation batch updated.");
 }
 
 async function deletePerformanceEntry(id) {
@@ -4789,15 +4913,16 @@ function renderPerformanceDashboard() {
     const byType = type => entries.filter(entry => entry.entryType === type);
     const sumType = type => byType(type).reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
 
-    const passed = byType("eval_pass").length;
-    const failed = byType("eval_fail").length;
-    const running = byType("eval_running").length;
+    const batchEntries = byType("eval_purchase");
+    const passed = batchEntries.reduce((s,e) => s + Number(e.passed || 0), 0) + byType("eval_pass").length;
+    const failed = batchEntries.reduce((s,e) => s + Number(e.failed || 0), 0) + byType("eval_fail").length;
+    const running = batchEntries.reduce((s,e) => s + Number(e.running || 0), 0) + byType("eval_running").length;
     const resets = byType("eval_reset").length;
     const completed = passed + failed;
     const attempts = completed + running + resets;
     const passRate = completed ? passed / completed * 100 : 0;
 
-    const totalSpent = sumType("expense") + sumType("eval_reset");
+    const totalSpent = sumType("eval_purchase") + sumType("expense") + sumType("eval_reset");
     const payouts = sumType("payout");
     const simProfit = sumType("sim_profit");
     const netProfit = payouts + simProfit - totalSpent;
@@ -4812,10 +4937,10 @@ function renderPerformanceDashboard() {
     const now = new Date();
     const cutoff = new Date(now);
     cutoff.setDate(cutoff.getDate() - 30);
-    const last30 = entries.filter(entry => ["expense","eval_reset"].includes(entry.entryType) && new Date(entry.occurredOn + "T23:59:59") >= cutoff)
+    const last30 = entries.filter(entry => ["eval_purchase","expense","eval_reset"].includes(entry.entryType) && new Date(entry.occurredOn + "T23:59:59") >= cutoff)
         .reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
 
-    const datedExpenses = entries.filter(entry => ["expense","eval_reset"].includes(entry.entryType) && entry.amount > 0);
+    const datedExpenses = entries.filter(entry => ["eval_purchase","expense","eval_reset"].includes(entry.entryType) && entry.amount > 0);
     let monthlyAvg = 0;
     if (datedExpenses.length) {
         const monthKeys = datedExpenses.map(entry => entry.occurredOn.slice(0,7)).sort();
@@ -4835,6 +4960,10 @@ function renderPerformanceDashboard() {
     setText("pEvalCounts", `Passed ${passed} · Failed ${failed} · Running ${running}`);
     const bar = document.getElementById("pPassBar");
     if (bar) bar.style.width = Math.max(0, Math.min(100, passRate)) + "%";
+    const evalPurchaseEntries = byType("eval_purchase");
+    const evalsPurchased = evalPurchaseEntries.reduce((sum, entry) => sum + Number(entry.quantity || 1), 0);
+    setText("pEvalPurchased", String(evalsPurchased));
+    setText("pEvalPurchaseSub", `${evalPurchaseEntries.length} purchase batches recorded`);
     setText("pAttempts", String(attempts));
     setText("pAttemptsSub", `${resets} resets recorded`);
     setText("pCostPass", money(passed ? totalSpent / passed : 0));
@@ -4857,27 +4986,93 @@ function renderPerformanceDashboard() {
             table.innerHTML = '<div class="empty">No performance records yet. Add your first record above.</div>';
         } else {
             const sorted = [...entries].sort((a,b) => String(b.occurredOn).localeCompare(String(a.occurredOn)));
-            table.innerHTML = `<table style="min-width:760px"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Account</th><th>Note</th><th>Action</th></tr></thead><tbody>${
+            table.innerHTML = `<table style="min-width:760px"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Total / Passed / Failed / Running</th><th>Account</th><th>Note</th><th>Action</th></tr></thead><tbody>${
                 sorted.map(entry => {
                     const account = (data.accounts || []).find(item => String(item.id) === String(entry.accountId));
                     const typeClass = entry.entryType === "payout" ? "payout" :
-                        entry.entryType === "expense" || entry.entryType === "eval_reset" ? "expense" :
+                        entry.entryType === "eval_purchase" || entry.entryType === "expense" || entry.entryType === "eval_reset" ? "expense" :
                         entry.entryType === "eval_pass" ? "pass" :
                         entry.entryType === "eval_fail" ? "fail" : "";
                     const amountText = entry.amount ? money(entry.amount) : "—";
+                    const quantityText = entry.entryType === "eval_purchase"
+                        ? `${Number(entry.quantity || 1)} total · ${Number(entry.passed || 0)} passed · ${Number(entry.failed || 0)} failed · ${Number(entry.running || 0)} running · ${Number(entry.durationDays || 0)} days`
+                        : "—";
                     return `<tr>
                         <td>${escapeHtml(entry.occurredOn || "")}</td>
                         <td><span class="performance-pill ${typeClass}">${escapeHtml(PERFORMANCE_TYPES[entry.entryType] || entry.entryType)}</span></td>
                         <td>${amountText}</td>
+                        <td>${escapeHtml(quantityText)}</td>
                         <td>${escapeHtml(account ? `${account.firm} ${account.accountNumber || ""}` : "—")}</td>
                         <td>${escapeHtml(entry.note || "—")}</td>
-                        <td><button class="danger-btn" onclick="deletePerformanceEntry('${String(entry.id).replace(/'/g,"")}')">Delete</button></td>
+                        <td>${entry.entryType === "eval_purchase" ? `<button class="small-btn" onclick="editEvaluationBatch('${String(entry.id).replace(/'/g,"")}')">Edit Batch</button> ` : ""}<button class="danger-btn" onclick="deletePerformanceEntry('${String(entry.id).replace(/'/g,"")}')">Delete</button></td>
                     </tr>`;
                 }).join("")
             }</tbody></table>`;
         }
     }
     drawPerformanceChart();
+    renderPerformancePeriodReport();
+}
+
+
+function renderPerformancePeriodReport() {
+    const target = document.getElementById("performancePeriodReport");
+    const mode = document.getElementById("performancePeriodMode")?.value || "week";
+    if (!target) return;
+
+    const dateKey = entry => String(entry.occurredOn || "");
+    const startOfWeek = value => {
+        const d = new Date(value + "T00:00:00");
+        const day = (d.getDay() + 6) % 7;
+        d.setDate(d.getDate() - day);
+        return d;
+    };
+    const keyFor = entry => {
+        const d = new Date(dateKey(entry) + "T00:00:00");
+        if (Number.isNaN(d.getTime())) return "Unknown";
+        if (mode === "day") return dateKey(entry);
+        if (mode === "month") return dateKey(entry).slice(0,7);
+        if (mode === "year") return dateKey(entry).slice(0,4);
+        const monday = startOfWeek(dateKey(entry));
+        return monday.toISOString().slice(0,10);
+    };
+    const groups = new Map();
+    (performanceEntries || []).forEach(entry => {
+        const key = keyFor(entry);
+        if (!groups.has(key)) groups.set(key, { period:key, evals:0, passed:0, failed:0, running:0, spent:0, payouts:0, sim:0 });
+        const group = groups.get(key);
+        if (entry.entryType === "eval_purchase") {
+            group.evals += Number(entry.quantity || 1);
+            group.passed += Number(entry.passed || 0);
+            group.failed += Number(entry.failed || 0);
+            group.running += Number(entry.running || 0);
+            group.spent += Number(entry.amount || 0);
+        } else if (entry.entryType === "expense" || entry.entryType === "eval_reset") {
+            group.spent += Number(entry.amount || 0);
+        } else if (entry.entryType === "payout") {
+            group.payouts += Number(entry.amount || 0);
+        } else if (entry.entryType === "sim_profit") {
+            group.sim += Number(entry.amount || 0);
+        }
+    });
+    const rows = [...groups.values()].sort((a,b) => b.period.localeCompare(a.period));
+    if (!rows.length) {
+        target.innerHTML = '<div class="empty">No dated records yet. Add a purchase or performance record to see reports.</div>';
+        return;
+    }
+    target.innerHTML = `<table style="min-width:650px"><thead><tr><th>Period</th><th>Total</th><th>Passed</th><th>Failed</th><th>Running</th><th>Pass Rate</th><th>Batch Cost / Total Spent</th><th>Payouts</th><th>Net</th></tr></thead><tbody>${
+        rows.map(row => `<tr>
+            <td>${escapeHtml(mode === "week" ? "Week of " + row.period : row.period)}</td>
+            <td>${row.evals}</td>
+            <td>${row.passed}</td>
+            <td>${row.failed}</td>
+            <td>${row.running}</td>
+            <td>${(row.passed + row.failed) ? (row.passed / (row.passed + row.failed) * 100).toFixed(1) + "%" : "—"}</td>
+            <td>${money(row.spent)}</td>
+            <td>${money(row.payouts)}</td>
+            <td>${money(row.payouts + row.sim - row.spent)}</td>
+        </tr>`).join("")
+    }</tbody></table>`;
 }
 
 function drawPerformanceChart() {
@@ -4899,7 +5094,7 @@ function drawPerformanceChart() {
         const yearEntries = performanceEntries.filter(entry => String(entry.occurredOn || "").startsWith(year));
         return {
             year,
-            spent: yearEntries.filter(e => ["expense","eval_reset"].includes(e.entryType)).reduce((s,e)=>s+Number(e.amount||0),0),
+            spent: yearEntries.filter(e => ["eval_purchase","expense","eval_reset"].includes(e.entryType)).reduce((s,e)=>s+Number(e.amount||0),0),
             payout: yearEntries.filter(e => e.entryType === "payout").reduce((s,e)=>s+Number(e.amount||0),0)
         };
     });
