@@ -925,6 +925,23 @@ badge.eval{
 
         <div id="performanceNotice"></div>
 
+        <div class="card" style="margin-top:16px">
+            <div class="performance-title">
+                <h2 style="margin:0">Evaluation Batch View</h2>
+                <div class="performance-inline">
+                    <label for="evaluationBatchView">Show</label>
+                    <select id="evaluationBatchView" onchange="setEvaluationBatchView(this.value)">
+                        <option value="latest">Latest Batch (Default)</option>
+                        <option value="all">All Batches</option>
+                    </select>
+                </div>
+            </div>
+            <div class="notice" id="evaluationBatchViewNote">Showing the latest evaluation purchase batch. Select a batch below to view it individually; Monthly and Yearly reports always combine all batches.</div>
+            <div id="evaluationBatchList" class="performance-inline" style="flex-wrap:wrap;margin-top:10px"></div>
+        </div>
+
+
+
         <div class="performance-hero">
             <small>NET PROFIT · ALL TIME</small>
             <strong id="pNetProfit">$0.00</strong>
@@ -1025,7 +1042,7 @@ badge.eval{
                     </select>
                 </div>
             </div>
-            <div class="notice">Each purchase is recorded separately. Reports automatically group evaluation quantity, spending, payouts and net result for the selected period.</div>
+            <div class="notice">Each purchase is a separate batch. Monthly and Yearly reports automatically combine every batch in that period, regardless of the individual batch selected above.</div>
             <div id="performancePeriodReport" class="table-wrapper"></div>
         </div>
 
@@ -4905,6 +4922,58 @@ async function deletePerformanceEntry(id) {
     showPerformanceNotice("Record deleted.");
 }
 
+
+let selectedEvaluationBatchId = "latest";
+
+function setEvaluationBatchView(value) {
+    selectedEvaluationBatchId = String(value || "latest");
+    renderPerformanceDashboard();
+}
+
+function renderEvaluationBatchPicker(batchEntries) {
+    const list = document.getElementById("evaluationBatchList");
+    const select = document.getElementById("evaluationBatchView");
+    const note = document.getElementById("evaluationBatchViewNote");
+    if (!list || !select || !note) return;
+
+    const sorted = [...batchEntries].sort((a,b) =>
+        String(b.occurredOn || "").localeCompare(String(a.occurredOn || "")) ||
+        String(b.createdAt || "").localeCompare(String(a.createdAt || ""))
+    );
+    const latest = sorted[0] || null;
+    if (selectedEvaluationBatchId === "latest" && latest) {
+        // Latest remains dynamic: when a newer batch is added it becomes the default.
+    } else if (selectedEvaluationBatchId !== "latest" &&
+               !sorted.some(batch => String(batch.id) === selectedEvaluationBatchId)) {
+        selectedEvaluationBatchId = "latest";
+    }
+
+    const selected = selectedEvaluationBatchId === "latest"
+        ? latest
+        : sorted.find(batch => String(batch.id) === selectedEvaluationBatchId);
+
+    select.innerHTML = `<option value="latest">Latest Batch (Default)</option>` +
+        sorted.map((batch, index) => `<option value="${escapeHtml(String(batch.id))}">${escapeHtml("Batch " + (sorted.length-index) + " · " + (batch.occurredOn || "No date") + " · " + Number(batch.quantity || 1) + " evals")}</option>`).join("") +
+        `<option value="all">All Batches (Combined)</option>`;
+    select.value = selectedEvaluationBatchId;
+
+    list.innerHTML = sorted.map((batch, index) => {
+        const label = `Batch ${sorted.length-index} · ${batch.occurredOn || "No date"} · ${Number(batch.quantity || 1)} evals`;
+        const active = selected && String(selected.id) === String(batch.id);
+        return `<button class="${active ? "small-btn" : "secondary-btn"}" onclick="setEvaluationBatchView('${String(batch.id).replace(/'/g,"")}')">${escapeHtml(label)}</button>`;
+    }).join("");
+
+    if (selectedEvaluationBatchId === "all") {
+        note.textContent = `Showing all ${sorted.length} batches combined. Monthly and Yearly reports below also combine all batches automatically.`;
+    } else if (selected) {
+        note.textContent = `Showing only ${selected.occurredOn || "undated"} batch: ${Number(selected.quantity || 1)} total · ${Number(selected.passed || 0)} passed · ${Number(selected.failed || 0)} failed · ${Number(selected.running || 0)} running · ${money(Number(selected.amount || 0))} cost.`;
+    } else {
+        note.textContent = "No evaluation purchase batches yet. Add your first batch below.";
+    }
+    return selectedEvaluationBatchId === "all" ? sorted : (selected ? [selected] : []);
+}
+
+
 function renderPerformanceDashboard() {
     if (!document.getElementById("performance")) return;
     populatePerformanceAccounts();
@@ -4914,9 +4983,14 @@ function renderPerformanceDashboard() {
     const sumType = type => byType(type).reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
 
     const batchEntries = byType("eval_purchase");
-    const passed = batchEntries.reduce((s,e) => s + Number(e.passed || 0), 0) + byType("eval_pass").length;
-    const failed = batchEntries.reduce((s,e) => s + Number(e.failed || 0), 0) + byType("eval_fail").length;
-    const running = batchEntries.reduce((s,e) => s + Number(e.running || 0), 0) + byType("eval_running").length;
+    const visibleBatchEntries = renderEvaluationBatchPicker(batchEntries);
+    const selectedBatchIds = new Set(visibleBatchEntries.map(entry => String(entry.id)));
+    const selectedLegacyPass = selectedEvaluationBatchId === "latest" || selectedEvaluationBatchId === "all" ? byType("eval_pass") : [];
+    const selectedLegacyFail = selectedEvaluationBatchId === "latest" || selectedEvaluationBatchId === "all" ? byType("eval_fail") : [];
+    const selectedLegacyRunning = selectedEvaluationBatchId === "latest" || selectedEvaluationBatchId === "all" ? byType("eval_running") : [];
+    const passed = visibleBatchEntries.reduce((s,e) => s + Number(e.passed || 0), 0) + selectedLegacyPass.length;
+    const failed = visibleBatchEntries.reduce((s,e) => s + Number(e.failed || 0), 0) + selectedLegacyFail.length;
+    const running = visibleBatchEntries.reduce((s,e) => s + Number(e.running || 0), 0) + selectedLegacyRunning.length;
     const resets = byType("eval_reset").length;
     const completed = passed + failed;
     const attempts = completed + running + resets;
@@ -4960,13 +5034,18 @@ function renderPerformanceDashboard() {
     setText("pEvalCounts", `Passed ${passed} · Failed ${failed} · Running ${running}`);
     const bar = document.getElementById("pPassBar");
     if (bar) bar.style.width = Math.max(0, Math.min(100, passRate)) + "%";
-    const evalPurchaseEntries = byType("eval_purchase");
+    const evalPurchaseEntries = visibleBatchEntries;
     const evalsPurchased = evalPurchaseEntries.reduce((sum, entry) => sum + Number(entry.quantity || 1), 0);
     setText("pEvalPurchased", String(evalsPurchased));
-    setText("pEvalPurchaseSub", `${evalPurchaseEntries.length} purchase batches recorded`);
+    setText("pEvalPurchaseSub", selectedEvaluationBatchId === "all"
+        ? `${batchEntries.length} purchase batches combined`
+        : selectedEvaluationBatchId === "latest"
+            ? (evalPurchaseEntries.length ? "Latest batch selected" : "No purchase batches yet")
+            : "Selected batch only");
     setText("pAttempts", String(attempts));
     setText("pAttemptsSub", `${resets} resets recorded`);
-    setText("pCostPass", money(passed ? totalSpent / passed : 0));
+    const visibleBatchCost = evalPurchaseEntries.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+    setText("pCostPass", money(passed ? (visibleBatchCost + (selectedEvaluationBatchId === "all" || selectedEvaluationBatchId === "latest" ? sumType("eval_reset") : 0)) / passed : 0));
     setText("pFundedAccounts", String(fundedAccounts.length));
     setText("pPaidOut", String(paidOutAccounts));
     setText("pPaidRate", paidRate.toFixed(1) + "%");
