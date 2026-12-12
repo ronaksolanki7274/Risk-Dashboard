@@ -981,19 +981,19 @@ badge.eval{
             <div class="performance-card">
                 <h3>FUNDED</h3>
                 <div class="performance-metric">
-                    <div><span>Funded accounts</span><small>Based on your Risk Dashboard roster</small></div>
+                    <div><span>Funded accounts</span><small>Passed evaluations in selected batch</small></div>
                     <strong id="pFundedAccounts">0</strong>
                 </div>
                 <div class="performance-metric">
-                    <div><span>Accounts paid out</span><small>Manually entered count across payout records</small></div>
+                    <div><span>Accounts paid out</span><small>Manually entered for selected batch</small></div>
                     <strong id="pPaidOut">0</strong>
                 </div>
                 <div class="performance-metric">
-                    <div><span>Paid-out rate</span><small>Paid-out funded accounts ÷ funded accounts</small></div>
+                    <div><span>Paid-out rate</span><small>Selected batch paid-out ÷ funded</small></div>
                     <strong id="pPaidRate">0%</strong>
                 </div>
                 <div class="performance-metric">
-                    <div><span>Eval → payout</span><small>Total paid-out accounts ÷ evaluations purchased</small></div>
+                    <div><span>Eval → payout</span><small>Selected batch paid-out ÷ evals purchased</small></div>
                     <strong id="pEvalPayout">0%</strong>
                 </div>
             </div>
@@ -1001,11 +1001,11 @@ badge.eval{
             <div class="performance-card green">
                 <h3>MONEY</h3>
                 <div class="performance-metric">
-                    <div><span>Total spent</span><small>Evaluation fees, resets and other expenses</small></div>
+                    <div><span>Total spent</span><small>Fees, resets and expenses in selected batch</small></div>
                     <strong id="pTotalSpent">$0.00</strong>
                 </div>
                 <div class="performance-metric">
-                    <div><span>Payouts received</span><small>Money received from prop firms</small></div>
+                    <div><span>Payouts received</span><small>Payouts received for selected batch</small></div>
                     <strong id="pPayouts">$0.00</strong>
                 </div>
                 <div class="performance-metric">
@@ -1062,17 +1062,13 @@ badge.eval{
 
         <div class="card" style="margin-top:16px">
             <h2>Add Performance Record</h2>
-            <div class="notice">Record evaluation batches, fees and payouts here. For each payout record, enter how many funded accounts have been paid out. You can edit this count later.</div>
+            <div class="notice">Record evaluation batches, fees and payouts here. Fees and payouts must be assigned to a batch. For each payout, enter how many funded accounts were paid out; you can edit this count later.</div>
             <div class="performance-form">
                 <div class="form-group">
                     <label>Record type</label>
                     <select id="perfType" onchange="updatePerformanceForm()">
                         <option value="eval_purchase">Evaluation Purchase (bulk)</option>
                         <option value="expense">Other Expense / Fee</option>
-                        <option value="eval_pass">Evaluation Passed</option>
-                        <option value="eval_fail">Evaluation Failed</option>
-                        <option value="eval_running">Evaluation Running</option>
-                        <option value="eval_reset">Evaluation Reset</option>
                         <option value="payout">Payout Received</option>
                     </select>
                 </div>
@@ -1099,6 +1095,10 @@ badge.eval{
                 <div class="form-group">
                     <label>Running (this batch)</label>
                     <input id="perfRunning" type="number" min="0" step="1" value="0">
+                </div>
+                <div class="form-group" id="perfBatchGroup">
+                    <label>Apply to selected batch</label>
+                    <select id="perfBatch"><option value="">Select a batch</option></select>
                 </div>
                 <div class="form-group">
                     <label>Related account (optional)</label>
@@ -4711,6 +4711,37 @@ function money(value) {
     });
 }
 
+function performanceBatchTag(batchId) {
+    return batchId ? `[[BATCH_ID:${String(batchId)}]]` : "";
+}
+function getPerformanceBatchId(entry, fallbackBatchId = "") {
+    const match = String(entry?.note || "").match(/\[\[BATCH_ID:([^\]]+)\]\]/);
+    return match ? match[1] : fallbackBatchId;
+}
+function cleanPerformanceNote(note) {
+    return String(note || "").replace(/\s*\[\[BATCH_ID:[^\]]+\]\]/g, "").trim();
+}
+function selectedPerformanceBatchIds(visibleBatchEntries) {
+    return new Set((visibleBatchEntries || []).map(entry => String(entry.id)));
+}
+function populatePerformanceBatchSelect(visibleBatchEntries) {
+    const select = document.getElementById("perfBatch");
+    if (!select) return;
+    const previous = select.value;
+    const names = getEvaluationBatchNameMap((performanceEntries || []).filter(entry => entry.entryType === "eval_purchase"));
+    select.innerHTML = '<option value="">Select a batch</option>';
+    (visibleBatchEntries || []).forEach(batch => {
+        const option = document.createElement("option");
+        option.value = String(batch.id);
+        option.textContent = `${names.get(String(batch.id)) || "BATCH"} · ${batch.occurredOn || ""}`;
+        select.appendChild(option);
+    });
+    const activeId = selectedEvaluationBatchId === "latest"
+        ? String((performanceEntries || []).filter(entry => entry.entryType === "eval_purchase").sort((a,b) => String(b.occurredOn || "").localeCompare(String(a.occurredOn || "")))[0]?.id || "")
+        : selectedEvaluationBatchId;
+    if ([...select.options].some(option => option.value === previous) && previous) select.value = previous;
+    else if ([...select.options].some(option => option.value === activeId)) select.value = activeId;
+}
 function showPerformanceNotice(message, isError=false) {
     const el = document.getElementById("performanceNotice");
     if (!el) return;
@@ -4729,12 +4760,14 @@ function updatePerformanceForm() {
     const quantityInput = document.getElementById("perfQuantity");
     if (quantityLabel) quantityLabel.textContent = type === "payout" ? "Funded accounts paid out" : "Evaluation quantity";
     if (quantityInput) quantityInput.placeholder = type === "payout" ? "e.g. 2" : "e.g. 10";
-    if (["eval_pass","eval_fail","eval_running"].includes(type)) {
-        amount.value = "0";
-        amount.placeholder = "0.00 (optional)";
-    } else {
-        amount.placeholder = "0.00";
-    }
+    ["perfDuration","perfPassed","perfFailed","perfRunning"].forEach(id => {
+        const input = document.getElementById(id);
+        const group = input?.closest(".form-group");
+        if (group) group.style.display = type === "eval_purchase" ? "" : "none";
+    });
+    const batchGroup = document.getElementById("perfBatchGroup");
+    if (batchGroup) batchGroup.style.display = ["expense","payout"].includes(type) ? "" : "none";
+    if (amount) amount.placeholder = "0.00";
 }
 
 async function loadPerformanceEntries() {
@@ -4797,7 +4830,11 @@ async function addPerformanceEntry() {
     const running = Math.floor(Number(document.getElementById("perfRunning").value || 0));
     const accountId = document.getElementById("perfAccount").value || null;
     const occurredOn = document.getElementById("perfDate").value;
-    const note = document.getElementById("perfNote").value.trim();
+    const userNote = document.getElementById("perfNote").value.trim();
+    const selectedBatchId = document.getElementById("perfBatch")?.value || "";
+    const note = ["expense","payout"].includes(entryType)
+        ? `${userNote} ${performanceBatchTag(selectedBatchId)}`.trim()
+        : userNote;
 
     if (!PERFORMANCE_TYPES[entryType]) return alert("Select a valid record type.");
     if (!occurredOn) return alert("Please select a date.");
@@ -4806,6 +4843,7 @@ async function addPerformanceEntry() {
     if (!Number.isInteger(durationDays) || durationDays < 0) return alert("Duration must be zero or more days.");
     if (![passed, failed, running].every(v => Number.isInteger(v) && v >= 0)) return alert("Passed, Failed and Running must be non-negative whole numbers.");
     if (entryType === "eval_purchase" && passed + failed + running > quantity) return alert("Passed + Failed + Running cannot exceed Total Evaluations.");
+    if (["expense","payout"].includes(entryType) && !selectedBatchId) return alert("Please select the batch for this record.");
     if (["eval_purchase","expense","payout"].includes(entryType) && amount <= 0) {
         return alert("Enter an amount greater than zero for this record type.");
     }
@@ -5061,46 +5099,48 @@ function renderEvaluationBatchPicker(batchEntries) {
 function renderPerformanceDashboard() {
     if (!document.getElementById("performance")) return;
     populatePerformanceAccounts();
+    updatePerformanceForm();
 
     const entries = (performanceEntries || []).filter(entry => entry.entryType !== "sim_profit");
     const byType = type => entries.filter(entry => entry.entryType === type);
-    const sumType = type => byType(type).reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
-
     const batchEntries = byType("eval_purchase");
     const visibleBatchEntries = renderEvaluationBatchPicker(batchEntries);
-    const selectedBatchIds = new Set(visibleBatchEntries.map(entry => String(entry.id)));
-    const selectedLegacyPass = selectedEvaluationBatchId === "latest" || selectedEvaluationBatchId === "all" ? byType("eval_pass") : [];
-    const selectedLegacyFail = selectedEvaluationBatchId === "latest" || selectedEvaluationBatchId === "all" ? byType("eval_fail") : [];
-    const selectedLegacyRunning = selectedEvaluationBatchId === "latest" || selectedEvaluationBatchId === "all" ? byType("eval_running") : [];
-    const passed = visibleBatchEntries.reduce((s,e) => s + Number(e.passed || 0), 0) + selectedLegacyPass.length;
-    const failed = visibleBatchEntries.reduce((s,e) => s + Number(e.failed || 0), 0) + selectedLegacyFail.length;
-    const running = visibleBatchEntries.reduce((s,e) => s + Number(e.running || 0), 0) + selectedLegacyRunning.length;
-    const resets = byType("eval_reset").length;
+    populatePerformanceBatchSelect(visibleBatchEntries);
+    const selectedBatchIds = selectedPerformanceBatchIds(visibleBatchEntries);
+    const latestBatch = [...batchEntries].sort((a,b) => String(b.occurredOn || "").localeCompare(String(a.occurredOn || "")))[0];
+    const legacyFallbackBatchId = latestBatch ? String(latestBatch.id) : "";
+    const belongsToSelectedBatch = entry => selectedBatchIds.has(getPerformanceBatchId(entry, legacyFallbackBatchId));
+    const selectedExpenses = entries.filter(entry => entry.entryType === "expense" && belongsToSelectedBatch(entry));
+    const selectedResets = entries.filter(entry => entry.entryType === "eval_reset" && belongsToSelectedBatch(entry));
+    const selectedPayoutEntries = entries.filter(entry => entry.entryType === "payout" && belongsToSelectedBatch(entry));
+
+    const passed = visibleBatchEntries.reduce((sum, entry) => sum + Number(entry.passed || 0), 0);
+    const failed = visibleBatchEntries.reduce((sum, entry) => sum + Number(entry.failed || 0), 0);
+    const running = visibleBatchEntries.reduce((sum, entry) => sum + Number(entry.running || 0), 0);
+    const resets = selectedResets.length;
     const completed = passed + failed;
     const attempts = completed + running + resets;
     const passRate = completed ? passed / completed * 100 : 0;
 
-    const totalSpent = sumType("eval_purchase") + sumType("expense") + sumType("eval_reset");
     const visibleBatchCost = visibleBatchEntries.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
-    const visibleBatchAccountIds = new Set(visibleBatchEntries.map(entry => String(entry.accountId || "")).filter(Boolean));
-    const payouts = byType("payout").reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
-    const netProfit = payouts - visibleBatchCost;
-    // Funded accounts are generated from all passed evaluations, independent of the selected batch view.
-    const totalPassedAllBatches = batchEntries.reduce((sum, entry) => sum + Number(entry.passed || 0), 0) + byType("eval_pass").length;
-    const totalEvaluationsAllBatches = batchEntries.reduce((sum, entry) => sum + Number(entry.quantity || 1), 0);
-    const fundedAccounts = totalPassedAllBatches;
-    // Each payout record stores the manually entered number of funded accounts paid out.
-    const paidOutAccounts = byType("payout").reduce((sum, entry) => sum + Number(entry.quantity || 1), 0);
+    const totalSpent = visibleBatchCost +
+        selectedExpenses.reduce((sum, entry) => sum + Number(entry.amount || 0), 0) +
+        selectedResets.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+    const payouts = selectedPayoutEntries.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+    const netProfit = payouts - totalSpent;
+    const fundedAccounts = passed;
+    const paidOutAccounts = selectedPayoutEntries.reduce((sum, entry) => sum + Number(entry.quantity || 1), 0);
     const paidRate = fundedAccounts ? paidOutAccounts / fundedAccounts * 100 : 0;
-    const evalPayoutRate = totalEvaluationsAllBatches ? paidOutAccounts / totalEvaluationsAllBatches * 100 : 0;
+    const evalsPurchased = visibleBatchEntries.reduce((sum, entry) => sum + Number(entry.quantity || 1), 0);
+    const evalPayoutRate = evalsPurchased ? paidOutAccounts / evalsPurchased * 100 : 0;
 
     const now = new Date();
     const cutoff = new Date(now);
     cutoff.setDate(cutoff.getDate() - 30);
-    const last30 = entries.filter(entry => ["eval_purchase","expense","eval_reset"].includes(entry.entryType) && new Date(entry.occurredOn + "T23:59:59") >= cutoff)
+    const selectedMoneyEntries = [...visibleBatchEntries, ...selectedExpenses, ...selectedResets];
+    const last30 = selectedMoneyEntries.filter(entry => new Date(entry.occurredOn + "T23:59:59") >= cutoff)
         .reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
-
-    const datedExpenses = entries.filter(entry => ["eval_purchase","expense","eval_reset"].includes(entry.entryType) && entry.amount > 0);
+    const datedExpenses = selectedMoneyEntries.filter(entry => entry.amount > 0);
     let monthlyAvg = 0;
     if (datedExpenses.length) {
         const monthKeys = datedExpenses.map(entry => entry.occurredOn.slice(0,7)).sort();
@@ -5115,25 +5155,24 @@ function renderPerformanceDashboard() {
     };
     setText("pNetProfit", money(netProfit));
     const netLabel = document.getElementById("pNetLabel");
-    if (netLabel) netLabel.textContent = selectedEvaluationBatchId === "all" ? "NET PROFIT · ALL BATCHES" :
+    if (netLabel) netLabel.textContent = selectedEvaluationBatchId === "all" ? "NET PROFIT · SELECTED VIEW" :
         selectedEvaluationBatchId === "custom" ? "NET PROFIT · SELECTED BATCHES" :
         selectedEvaluationBatchId === "latest" ? "NET PROFIT · LATEST BATCH" : "NET PROFIT · SELECTED BATCH";
-    setText("pNetSubtext", `Payouts received ${money(payouts)} − selected batch cost ${money(visibleBatchCost)}`);
+    setText("pNetSubtext", `Selected batch payouts ${money(payouts)} − selected batch spend ${money(totalSpent)}`);
     setText("pPassRate", passRate.toFixed(1) + "%");
     setText("pPassSub", `${passed} passed of ${completed} completed attempts`);
     setText("pEvalCounts", `Passed ${passed} · Failed ${failed} · Running ${running}`);
     const bar = document.getElementById("pPassBar");
     if (bar) bar.style.width = Math.max(0, Math.min(100, passRate)) + "%";
     const evalPurchaseEntries = visibleBatchEntries;
-    const evalsPurchased = evalPurchaseEntries.reduce((sum, entry) => sum + Number(entry.quantity || 1), 0);
     setText("pEvalPurchased", String(evalsPurchased));
-    setText("pEvalPurchaseSub", selectedEvaluationBatchId === "all"
-        ? `${batchEntries.length} purchase batches combined`
+    setText("pEvalPurchaseSub", selectedEvaluationBatchId === "all" || selectedEvaluationBatchId === "custom"
+        ? `${evalPurchaseEntries.length} selected batches`
         : selectedEvaluationBatchId === "latest"
             ? (evalPurchaseEntries.length ? "Latest batch selected" : "No purchase batches yet")
             : "Selected batch only");
     setText("pAttempts", String(attempts));
-    setText("pAttemptsSub", `${resets} resets recorded`);
+    setText("pAttemptsSub", `${resets} resets recorded in selected batch`);
     setText("pCostPass", money(passed ? visibleBatchCost / passed : 0));
     setText("pFundedAccounts", String(fundedAccounts));
     setText("pPaidOut", String(paidOutAccounts));
@@ -5170,7 +5209,7 @@ function renderPerformanceDashboard() {
                         <td>${amountText}</td>
                         <td>${escapeHtml(quantityText)}</td>
                         <td>${escapeHtml(account ? `${account.firm} ${account.accountNumber || ""}` : "—")}</td>
-                        <td>${escapeHtml(entry.note || "—")}</td>
+                        <td>${escapeHtml(cleanPerformanceNote(entry.note) || "—")}</td>
                         <td>${entry.entryType === "eval_purchase" ? `<button class="small-btn" onclick="editEvaluationBatch('${String(entry.id).replace(/'/g,"")}')">Edit Batch</button> ` : entry.entryType === "payout" ? `<button class="small-btn" onclick="editPayoutRecord('${String(entry.id).replace(/'/g,"")}')">Edit</button> ` : ""}<button class="danger-btn" onclick="deletePerformanceEntry('${String(entry.id).replace(/'/g,"")}')">Delete</button></td>
                     </tr>`;
                 }).join("")
