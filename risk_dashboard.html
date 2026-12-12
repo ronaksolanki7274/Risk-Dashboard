@@ -1199,14 +1199,25 @@ badge.eval{
                     <label id="perfQuantityLabel">Evaluation quantity</label>
                     <input id="perfQuantity" type="number" min="1" step="1" value="1" placeholder="e.g. 10">
                 </div>
-                <div class="form-group" id="perfDurationGroup">
-                    <label>Duration (days) — Optional</label>
-                    <input id="perfDuration" type="number" min="0" step="1" value="" placeholder="Optional">
-                </div>
-                <div id="perfPayoutSection" style="grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:12px;border:1px solid #3b526f;border-radius:10px;background:#0d1929;">
-                    <div id="perfPayoutSectionTitle" style="grid-column:1/-1;font-weight:700;color:#8eeaff;">
-                        Evaluation Purchase · Payout Details
+                <div id="perfEvaluationDetails" style="grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:14px;border:1px solid #3b526f;border-radius:10px;background:#0d1929;">
+                    <div style="grid-column:1/-1;font-weight:700;color:#8eeaff;">Evaluation Purchase Details</div>
+                    <div class="form-group" id="perfDurationGroup">
+                        <label>Duration (days) — Optional</label>
+                        <input id="perfDuration" type="number" min="0" step="1" value="" placeholder="Leave blank if unknown">
                     </div>
+                    <div class="form-group" id="perfPassedGroup">
+                        <label>Passed (this batch)</label>
+                        <input id="perfPassed" type="number" min="0" step="1" value="0">
+                    </div>
+                    <div class="form-group" id="perfFailedGroup">
+                        <label>Failed (this batch)</label>
+                        <input id="perfFailed" type="number" min="0" step="1" value="0">
+                    </div>
+                    <div class="form-group" id="perfRunningGroup">
+                        <label>Running (this batch)</label>
+                        <input id="perfRunning" type="number" min="0" step="1" value="0">
+                    </div>
+                    <div style="grid-column:1/-1;border-top:1px solid #3b526f;padding-top:12px;font-weight:700;color:#8eeaff;">Payout Details · Evaluation Purchase Only</div>
                     <div class="form-group" id="perfPayoutAmountGroup">
                         <label>Payout Received ($)</label>
                         <input id="perfPayoutAmount" type="number" min="0" step="0.01" value="0" placeholder="Enter payout received">
@@ -1215,18 +1226,6 @@ badge.eval{
                         <label>Funded Accounts Paid Out</label>
                         <input id="perfPaidOut" type="number" min="0" step="1" value="0" placeholder="Enter number of paid-out accounts">
                     </div>
-                </div>
-                <div class="form-group">
-                    <label>Passed (this batch)</label>
-                    <input id="perfPassed" type="number" min="0" step="1" value="0">
-                </div>
-                <div class="form-group">
-                    <label>Failed (this batch)</label>
-                    <input id="perfFailed" type="number" min="0" step="1" value="0">
-                </div>
-                <div class="form-group">
-                    <label>Running (this batch)</label>
-                    <input id="perfRunning" type="number" min="0" step="1" value="0">
                 </div>
                 <div class="form-group" id="perfBatchGroup">
                     <label>Apply to selected batch</label>
@@ -5156,27 +5155,21 @@ function clearPerformanceNotice() {
 
 // v10: payout fields are part of Evaluation Purchase only; never a standalone form type.
 function updatePerformanceForm() {
-    const type = document.getElementById("perfType").value;
+    const type = document.getElementById("perfType")?.value || "eval_purchase";
+    const isEvaluationPurchase = type === "eval_purchase";
     const amount = document.getElementById("perfAmount");
     const quantityLabel = document.getElementById("perfQuantityLabel");
     const quantityInput = document.getElementById("perfQuantity");
+    const evaluationDetails = document.getElementById("perfEvaluationDetails");
+    const batchGroup = document.getElementById("perfBatchGroup");
+
     if (quantityLabel) quantityLabel.textContent = "Evaluation quantity";
     if (quantityInput) quantityInput.placeholder = "e.g. 10";
-    ["perfDuration","perfPassed","perfFailed","perfRunning","perfPayoutAmount","perfPaidOut"].forEach(id => {
-        const input = document.getElementById(id);
-        const group = input?.closest(".form-group");
-        if (group) group.style.display = type === "eval_purchase" ? "" : "none";
-    });
-    const batchGroup = document.getElementById("perfBatchGroup");
-    if (batchGroup) batchGroup.style.display = type === "expense" ? "" : "none";
-    const payoutAmountGroup = document.getElementById("perfPayoutAmountGroup");
-    const paidOutGroup = document.getElementById("perfPaidOutGroup");
-    const payoutSection = document.getElementById("perfPayoutSection");
-    if (payoutSection) payoutSection.style.display = type === "eval_purchase" ? "grid" : "none";
-    if (payoutAmountGroup) payoutAmountGroup.style.display = type === "eval_purchase" ? "" : "none";
-    if (paidOutGroup) paidOutGroup.style.display = type === "eval_purchase" ? "" : "none";
+    if (evaluationDetails) evaluationDetails.style.display = isEvaluationPurchase ? "grid" : "none";
+    if (batchGroup) batchGroup.style.display = isEvaluationPurchase ? "none" : "";
     if (amount) amount.placeholder = "0.00";
 }
+
 
 async function loadPerformanceEntries() {
     if (!currentSession) throw new Error("Please login first.");
@@ -5232,7 +5225,8 @@ async function addPerformanceEntry() {
     const entryType = document.getElementById("perfType").value;
     const amount = Number(document.getElementById("perfAmount").value || 0);
     const quantity = Math.floor(Number(document.getElementById("perfQuantity").value || 1));
-    const durationDays = Math.floor(Number(document.getElementById("perfDuration").value || 0));
+    const durationRaw = document.getElementById("perfDuration")?.value.trim() || "";
+    const durationDays = durationRaw === "" ? 0 : Math.floor(Number(durationRaw));
     const passed = Math.floor(Number(document.getElementById("perfPassed").value || 0));
     const failed = Math.floor(Number(document.getElementById("perfFailed").value || 0));
     const running = Math.floor(Number(document.getElementById("perfRunning").value || 0));
@@ -5249,7 +5243,7 @@ async function addPerformanceEntry() {
     if (!occurredOn) return alert("Please select a date.");
     if (!Number.isFinite(amount) || amount < 0) return alert("Enter a valid non-negative amount.");
     if (!Number.isInteger(quantity) || quantity < 1) return alert(entryType === "payout" ? "Funded accounts paid out must be at least 1." : "Evaluation quantity must be at least 1.");
-    if (!Number.isInteger(durationDays) || durationDays < 0) return alert("Duration must be a whole number of zero or more days.");
+    if (durationRaw !== "" && (!Number.isFinite(Number(durationRaw)) || !Number.isInteger(Number(durationRaw)) || Number(durationRaw) < 0)) return alert("Duration must be a whole number of zero or more days, or left blank.");
     if (entryType === "eval_purchase") {
         if (!Number.isFinite(payoutReceived) || payoutReceived < 0 || !Number.isInteger(fundedAccountsPaidOut) || fundedAccountsPaidOut < 0) return alert("Enter a valid payout amount and funded accounts paid-out count.");
         if ((payoutReceived > 0 && fundedAccountsPaidOut < 1) || (fundedAccountsPaidOut > 0 && payoutReceived <= 0)) return alert("Enter both a payout amount and at least one funded account paid out, or leave both as zero.");
