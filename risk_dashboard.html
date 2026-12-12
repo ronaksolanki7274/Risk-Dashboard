@@ -520,6 +520,13 @@ badge.eval{
 @media(max-width:850px){.performance-grid{grid-template-columns:1fr 1fr}.performance-form{grid-template-columns:1fr 1fr}}
 @media(max-width:560px){.performance-grid{grid-template-columns:1fr}.performance-form{grid-template-columns:1fr}.performance-hero strong{font-size:29px}}
 
+
+.performance-edit-dialog{width:min(760px,94vw);max-height:88vh;overflow:auto;background:var(--card-bg,#111827);color:var(--text-color,#fff);border:1px solid var(--border-color,#334155);border-radius:16px;padding:22px}
+.performance-edit-dialog::backdrop{background:rgba(0,0,0,.72)}
+.performance-edit-dialog .form-group{min-width:0}
+.performance-edit-dialog input,.performance-edit-dialog select{width:100%;box-sizing:border-box}
+.performance-edit-dialog .performance-form{margin-top:16px}
+
 </style>
 
 </head>
@@ -565,6 +572,11 @@ badge.eval{
 
         </div>
 
+        <div class="form-group" id="mfaLoginGroup" style="display:none">
+            <label>Authenticator verification code</label>
+            <input id="mfaLoginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="Enter 6-digit code">
+            <button type="button" class="primary-btn" id="verifyMfaButton" onclick="verifyLoginMfa()" style="margin-top:8px">Verify & Login</button>
+        </div>
 
         <button
             id="authButton"
@@ -598,6 +610,22 @@ badge.eval{
 </div>
 
 
+
+
+<dialog id="performanceEditDialog" class="performance-edit-dialog">
+  <form method="dialog" id="performanceEditForm" onsubmit="savePerformanceEdit(event)">
+    <div class="performance-title">
+      <h2 style="margin:0">Edit Performance Record</h2>
+      <button type="button" class="secondary-btn" onclick="closePerformanceEdit()">Close</button>
+    </div>
+    <div id="performanceEditFields" class="performance-form"></div>
+    <div class="performance-inline" style="justify-content:flex-end;margin-top:14px">
+      <button type="button" class="secondary-btn" onclick="closePerformanceEdit()">Cancel</button>
+      <button type="submit" class="primary-btn">Save Changes</button>
+    </div>
+    <div id="performanceEditMessage" class="performance-muted"></div>
+  </form>
+</dialog>
 
 <!-- ================= APP ================= -->
 
@@ -637,6 +665,31 @@ badge.eval{
 
         </div>
 
+    </div>
+
+    <div class="card" style="margin:14px 0">
+        <div class="performance-title">
+            <h2 style="margin:0">Login Security · Two-Factor Authentication</h2>
+            <span class="performance-muted">Authenticator app</span>
+        </div>
+        <div class="notice">Enable an authenticator app (such as Google Authenticator, Microsoft Authenticator or 1Password) to require a one-time code after your password.</div>
+        <div id="mfaSecurityStatus" class="performance-muted" style="margin:10px 0">Checking security status…</div>
+        <div class="performance-inline">
+            <button class="primary-btn" id="enableTotpButton" onclick="beginTotpEnrollment()">Enable Authenticator</button>
+            <button class="secondary-btn" id="disableTotpButton" onclick="disableTotpMfa()" style="display:none">Disable Authenticator</button>
+        </div>
+        <div id="totpEnrollPanel" style="display:none;margin-top:14px">
+            <p>Scan this QR code in your authenticator app, or enter the setup key manually. Then enter the 6-digit code below to confirm.</p>
+            <img id="totpQrCode" alt="Authenticator setup QR code" style="display:block;max-width:220px;background:#fff;padding:10px;border-radius:10px">
+            <p><strong>Manual setup key:</strong> <code id="totpSecret"></code></p>
+            <div class="form-group" style="max-width:320px">
+                <label>6-digit authenticator code</label>
+                <input id="totpEnrollCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="123456">
+            </div>
+            <button class="primary-btn" onclick="verifyTotpEnrollment()">Verify & Enable</button>
+            <button class="secondary-btn" onclick="cancelTotpEnrollment()">Cancel</button>
+        </div>
+        <div class="performance-muted" style="margin-top:10px">Email OTP as a second factor needs a server-side verification function and email provider configuration. It cannot be securely enabled by a browser-only setting; it is not activated in this version.</div>
     </div>
 
 
@@ -1682,6 +1735,31 @@ let editingRuleIndex = null;
 let appStartedForUser = null;
 
 let authInitializing = true;
+let inactivityTimer = null;
+let lastUserActivityAt = 0;
+let pendingMfaChallenge = null;
+let pendingTotpEnrollment = null;
+const INACTIVITY_LIMIT_MS = 5 * 60 * 1000;
+
+function resetInactivityTimer() {
+    if (!currentSession || document.getElementById("app")?.style.display === "none") return;
+    lastUserActivityAt = Date.now();
+    if (inactivityTimer) clearTimeout(inactivityTimer);
+    inactivityTimer = setTimeout(() => {
+        const remaining = INACTIVITY_LIMIT_MS - (Date.now() - lastUserActivityAt);
+        if (remaining > 0) {
+            inactivityTimer = setTimeout(() => logout("You were logged out after 5 minutes of inactivity."), remaining);
+        } else {
+            logout("You were logged out after 5 minutes of inactivity.");
+        }
+    }, INACTIVITY_LIMIT_MS);
+}
+
+function stopInactivityTimer() {
+    if (inactivityTimer) clearTimeout(inactivityTimer);
+    inactivityTimer = null;
+    lastUserActivityAt = 0;
+}
 
 
 
@@ -1694,6 +1772,19 @@ document.addEventListener(
     function(){
 
         initializeAuth();
+
+        ["pointerdown","keydown","touchstart","click","scroll"].forEach(eventName => {
+            document.addEventListener(eventName, resetInactivityTimer, { passive: true });
+        });
+        document.addEventListener("visibilitychange", () => {
+            if (document.visibilityState === "visible" && currentSession) {
+                if (lastUserActivityAt && Date.now() - lastUserActivityAt >= INACTIVITY_LIMIT_MS) {
+                    logout("You were logged out after 5 minutes of inactivity.");
+                } else {
+                    resetInactivityTimer();
+                }
+            }
+        });
 
         calculateRisk();
         const dateInput = document.getElementById("perfDate");
@@ -1811,6 +1902,156 @@ async function initializeAuth(){
 
 
 
+
+async function ensureMfaVerified(session) {
+    if (!session) return false;
+    try {
+        const { data: assurance, error } = await supabaseClient.auth.mfa.getAuthenticatorAssuranceLevel();
+        if (error) throw error;
+        if (assurance?.nextLevel === "aal2" && assurance?.currentLevel !== "aal2") {
+            if (pendingMfaChallenge) return false;
+            const { data: factorsData, error: factorsError } = await supabaseClient.auth.mfa.listFactors();
+            if (factorsError) throw factorsError;
+            const factor = (factorsData?.totp || []).find(item => item.status === "verified");
+            if (!factor) {
+                showLogin();
+                showAuthError("Two-factor authentication is required, but no verified authenticator factor was found. Contact the dashboard administrator.");
+                return false;
+            }
+            const { data: challengeData, error: challengeError } = await supabaseClient.auth.mfa.challenge({ factorId: factor.id });
+            if (challengeError) throw challengeError;
+            pendingMfaChallenge = { factorId: factor.id, challengeId: challengeData.id };
+            document.getElementById("mfaLoginGroup").style.display = "block";
+            document.getElementById("authButton").style.display = "none";
+            showLogin();
+            showAuthSuccess("Enter the 6-digit code from your authenticator app to finish login.");
+            return false;
+        }
+        pendingMfaChallenge = null;
+        const group = document.getElementById("mfaLoginGroup");
+        if (group) group.style.display = "none";
+        const authButton = document.getElementById("authButton");
+        if (authButton) authButton.style.display = "";
+        return true;
+    } catch (error) {
+        console.error("MFA check failed:", error);
+        showLogin();
+        showAuthError("Could not verify two-factor status: " + error.message);
+        return false;
+    }
+}
+
+async function verifyLoginMfa() {
+    if (!pendingMfaChallenge) return;
+    const code = document.getElementById("mfaLoginCode").value.trim();
+    if (!/^\d{6}$/.test(code)) return showAuthError("Enter the 6-digit authenticator code.");
+    const button = document.getElementById("verifyMfaButton");
+    button.disabled = true;
+    try {
+        const { data, error } = await supabaseClient.auth.mfa.verify({
+            factorId: pendingMfaChallenge.factorId,
+            challengeId: pendingMfaChallenge.challengeId,
+            code
+        });
+        if (error) throw error;
+        pendingMfaChallenge = null;
+        document.getElementById("mfaLoginCode").value = "";
+        document.getElementById("mfaLoginGroup").style.display = "none";
+        document.getElementById("authButton").style.display = "";
+        currentSession = data.session || currentSession;
+        appStartedForUser = null;
+        await startCloudApp(currentSession);
+    } catch (error) {
+        showAuthError("Authenticator code verification failed: " + error.message);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+async function refreshMfaSettings() {
+    const status = document.getElementById("mfaSecurityStatus");
+    if (!status || !currentSession) return;
+    try {
+        const { data, error } = await supabaseClient.auth.mfa.listFactors();
+        if (error) throw error;
+        const verified = (data?.totp || []).some(factor => factor.status === "verified");
+        status.textContent = verified
+            ? "Authenticator is enabled. A 6-digit code is required after password login."
+            : "Authenticator is currently disabled.";
+        document.getElementById("enableTotpButton").style.display = verified ? "none" : "";
+        document.getElementById("disableTotpButton").style.display = verified ? "" : "none";
+    } catch (error) {
+        status.textContent = "Could not load MFA settings: " + error.message;
+    }
+}
+
+async function beginTotpEnrollment() {
+    try {
+        const { data, error } = await supabaseClient.auth.mfa.enroll({
+            factorType: "totp",
+            friendlyName: "Risk Dashboard Authenticator"
+        });
+        if (error) throw error;
+        pendingTotpEnrollment = { factorId: data.id };
+        document.getElementById("totpQrCode").src = data.totp.qr_code;
+        document.getElementById("totpSecret").textContent = data.totp.secret;
+        document.getElementById("totpEnrollPanel").style.display = "block";
+        document.getElementById("enableTotpButton").disabled = true;
+    } catch (error) {
+        alert("Could not start authenticator setup: " + error.message);
+    }
+}
+
+async function verifyTotpEnrollment() {
+    if (!pendingTotpEnrollment) return;
+    const code = document.getElementById("totpEnrollCode").value.trim();
+    if (!/^\d{6}$/.test(code)) return alert("Enter the 6-digit code from your authenticator app.");
+    try {
+        const { data: challenge, error: challengeError } = await supabaseClient.auth.mfa.challenge({ factorId: pendingTotpEnrollment.factorId });
+        if (challengeError) throw challengeError;
+        const { error } = await supabaseClient.auth.mfa.verify({
+            factorId: pendingTotpEnrollment.factorId,
+            challengeId: challenge.id,
+            code
+        });
+        if (error) throw error;
+        pendingTotpEnrollment = null;
+        document.getElementById("totpEnrollPanel").style.display = "none";
+        document.getElementById("totpEnrollCode").value = "";
+        document.getElementById("enableTotpButton").disabled = false;
+        await refreshMfaSettings();
+        alert("Authenticator enabled. Your next login will require an authenticator code.");
+    } catch (error) {
+        alert("Authenticator verification failed: " + error.message);
+    }
+}
+
+async function cancelTotpEnrollment() {
+    if (pendingTotpEnrollment) {
+        try { await supabaseClient.auth.mfa.unenroll({ factorId: pendingTotpEnrollment.factorId }); } catch (e) {}
+    }
+    pendingTotpEnrollment = null;
+    document.getElementById("totpEnrollPanel").style.display = "none";
+    document.getElementById("enableTotpButton").disabled = false;
+}
+
+async function disableTotpMfa() {
+    if (!confirm("Disable authenticator two-factor authentication? Your next login will only require your password.")) return;
+    try {
+        const { data, error } = await supabaseClient.auth.mfa.listFactors();
+        if (error) throw error;
+        const verified = (data?.totp || []).filter(factor => factor.status === "verified");
+        for (const factor of verified) {
+            const { error: removeError } = await supabaseClient.auth.mfa.unenroll({ factorId: factor.id });
+            if (removeError) throw removeError;
+        }
+        await refreshMfaSettings();
+        alert("Authenticator disabled.");
+    } catch (error) {
+        alert("Could not disable authenticator: " + error.message);
+    }
+}
+
 async function startCloudApp(
     session=currentSession
 ){
@@ -1826,6 +2067,9 @@ async function startCloudApp(
 
     const userId =
         session.user.id;
+
+    const mfaReady = await ensureMfaVerified(session);
+    if (!mfaReady) return;
 
 
     if(
@@ -1877,6 +2121,7 @@ async function startCloudApp(
 
         renderAll();
         renderPerformanceDashboard();
+        await refreshMfaSettings();
 
 
         updateAccountRulePreview();
@@ -1886,6 +2131,7 @@ async function startCloudApp(
             "Cloud Connected",
             false
         );
+        resetInactivityTimer();
 
 
         console.log(
@@ -2155,7 +2401,11 @@ async function handleAuth(){
 
 
 
-async function logout(){
+async function logout(reason = ""){
+
+    stopInactivityTimer();
+    pendingMfaChallenge = null;
+    pendingTotpEnrollment = null;
 
     try{
 
@@ -2180,6 +2430,7 @@ async function logout(){
     performanceEntries = [];
 
     showLogin();
+    if (reason) showAuthError(reason);
 
 }
 
@@ -4972,6 +5223,123 @@ async function editPayoutRecord(id) {
     showPerformanceNotice("Payout record and paid-out account count updated.");
 }
 
+
+let editingPerformanceRecordId = null;
+
+function openPerformanceEdit(id) {
+    const entry = performanceEntries.find(item => String(item.id) === String(id));
+    if (!entry) return;
+    editingPerformanceRecordId = String(id);
+
+    const batches = (performanceEntries || []).filter(item => item.entryType === "eval_purchase");
+    const batchOptions = batches.map(batch => {
+        const name = getEvaluationBatchNameMap(batches).get(String(batch.id)) || "BATCH";
+        return `<option value="${escapeHtml(String(batch.id))}" ${String(getPerformanceBatchId(entry)) === String(batch.id) ? "selected" : ""}>${escapeHtml(name + " · " + (batch.occurredOn || ""))}</option>`;
+    }).join("");
+    const accountOptions = ['<option value="">No account linked</option>'].concat((data.accounts || []).map(account =>
+        `<option value="${escapeHtml(String(account.id))}" ${String(entry.accountId || "") === String(account.id) ? "selected" : ""}>${escapeHtml(`${account.firm} · $${Number(account.size).toLocaleString()} · ${account.accountNumber || account.stage}`)}</option>`
+    )).join("");
+
+    const isEval = entry.entryType === "eval_purchase";
+    const isPayout = entry.entryType === "payout";
+    const showBatch = !isEval;
+    document.getElementById("performanceEditFields").innerHTML = `
+      <div class="form-group"><label>Record type</label><input value="${escapeHtml(PERFORMANCE_TYPES[entry.entryType] || entry.entryType)}" disabled></div>
+      <div class="form-group"><label>Date</label><input id="editPerfDate" type="date" value="${escapeHtml(entry.occurredOn || "")}" required></div>
+      <div class="form-group"><label>Total amount ($)</label><input id="editPerfAmount" type="number" min="0" step="0.01" value="${Number(entry.amount || 0)}" required></div>
+      ${isEval || isPayout ? `<div class="form-group"><label>${isPayout ? "Funded accounts paid out" : "Total evaluations"}</label><input id="editPerfQuantity" type="number" min="1" step="1" value="${Number(entry.quantity || 1)}" required></div>` : ""}
+      ${isEval ? `
+        <div class="form-group"><label>Duration (days)</label><input id="editPerfDuration" type="number" min="1" step="1" value="${Number(entry.durationDays || 1)}"></div>
+        <div class="form-group"><label>Passed</label><input id="editPerfPassed" type="number" min="0" step="1" value="${Number(entry.passed || 0)}"></div>
+        <div class="form-group"><label>Failed</label><input id="editPerfFailed" type="number" min="0" step="1" value="${Number(entry.failed || 0)}"></div>
+        <div class="form-group"><label>Running</label><input id="editPerfRunning" type="number" min="0" step="1" value="${Number(entry.running || 0)}"></div>` : ""}
+      ${showBatch ? `<div class="form-group"><label>Linked evaluation batch</label><select id="editPerfBatch" required>${batchOptions}</select></div>` : ""}
+      <div class="form-group"><label>Related account</label><select id="editPerfAccount">${accountOptions}</select></div>
+      <div class="form-group" style="grid-column:1/-1"><label>Note / Prop firm</label><input id="editPerfNote" maxlength="250" value="${escapeHtml(cleanPerformanceNote(entry.note))}"></div>
+    `;
+    document.getElementById("performanceEditMessage").textContent = "";
+    document.getElementById("performanceEditDialog").showModal();
+}
+
+function closePerformanceEdit() {
+    const dialog = document.getElementById("performanceEditDialog");
+    if (dialog?.open) dialog.close();
+    editingPerformanceRecordId = null;
+}
+
+async function savePerformanceEdit(event) {
+    event.preventDefault();
+    const entry = performanceEntries.find(item => String(item.id) === String(editingPerformanceRecordId));
+    if (!entry || !currentSession) return;
+
+    const amount = Number(document.getElementById("editPerfAmount").value);
+    const occurredOn = document.getElementById("editPerfDate").value;
+    const accountId = document.getElementById("editPerfAccount").value || null;
+    const noteText = document.getElementById("editPerfNote").value.trim();
+    const values = { amount, occurred_on: occurredOn, account_id: accountId };
+    let note = noteText;
+
+    if (entry.entryType === "eval_purchase") {
+        values.quantity = Math.floor(Number(document.getElementById("editPerfQuantity").value));
+        values.duration_days = Math.floor(Number(document.getElementById("editPerfDuration").value));
+        values.passed = Math.floor(Number(document.getElementById("editPerfPassed").value));
+        values.failed = Math.floor(Number(document.getElementById("editPerfFailed").value));
+        values.running = Math.floor(Number(document.getElementById("editPerfRunning").value));
+        if (!Number.isInteger(values.quantity) || values.quantity < 1 ||
+            ![values.duration_days, values.passed, values.failed, values.running].every(v => Number.isInteger(v) && v >= 0) ||
+            values.duration_days < 1 || values.passed + values.failed + values.running > values.quantity) {
+            document.getElementById("performanceEditMessage").textContent = "Check the evaluation count, duration and status totals.";
+            return;
+        }
+    } else if (entry.entryType === "payout") {
+        values.quantity = Math.floor(Number(document.getElementById("editPerfQuantity").value));
+        if (!Number.isInteger(values.quantity) || values.quantity < 1) {
+            document.getElementById("performanceEditMessage").textContent = "Paid-out account count must be at least 1.";
+            return;
+        }
+    }
+
+    if (!occurredOn || !Number.isFinite(amount) || amount < 0) {
+        document.getElementById("performanceEditMessage").textContent = "Enter a valid date and non-negative amount.";
+        return;
+    }
+    if (["expense","payout"].includes(entry.entryType)) {
+        const batchId = document.getElementById("editPerfBatch").value;
+        if (!batchId) {
+            document.getElementById("performanceEditMessage").textContent = "Select the evaluation batch.";
+            return;
+        }
+        note = `${noteText} ${performanceBatchTag(batchId)}`.trim();
+    }
+    values.note = note;
+
+    const saveButton = document.querySelector("#performanceEditForm button[type='submit']");
+    saveButton.disabled = true;
+    try {
+        const { error } = await supabaseClient.from("performance_entries")
+            .update(values).eq("id", entry.id).eq("user_id", currentSession.user.id);
+        if (error) throw error;
+
+        entry.amount = values.amount;
+        entry.occurredOn = values.occurred_on;
+        entry.accountId = values.account_id || "";
+        entry.note = values.note;
+        if (values.quantity !== undefined) entry.quantity = values.quantity;
+        if (values.duration_days !== undefined) entry.durationDays = values.duration_days;
+        if (values.passed !== undefined) entry.passed = values.passed;
+        if (values.failed !== undefined) entry.failed = values.failed;
+        if (values.running !== undefined) entry.running = values.running;
+
+        closePerformanceEdit();
+        renderPerformanceDashboard();
+        showPerformanceNotice("All fields for this performance record were updated.");
+    } catch (error) {
+        document.getElementById("performanceEditMessage").textContent = "Update failed: " + error.message;
+    } finally {
+        saveButton.disabled = false;
+    }
+}
+
 async function deletePerformanceEntry(id) {
     if (!currentSession || !confirm("Delete this performance record?")) return;
     const { error } = await supabaseClient
@@ -5210,7 +5578,7 @@ function renderPerformanceDashboard() {
                         <td>${escapeHtml(quantityText)}</td>
                         <td>${escapeHtml(account ? `${account.firm} ${account.accountNumber || ""}` : "—")}</td>
                         <td>${escapeHtml(cleanPerformanceNote(entry.note) || "—")}</td>
-                        <td>${entry.entryType === "eval_purchase" ? `<button class="small-btn" onclick="editEvaluationBatch('${String(entry.id).replace(/'/g,"")}')">Edit Batch</button> ` : entry.entryType === "payout" ? `<button class="small-btn" onclick="editPayoutRecord('${String(entry.id).replace(/'/g,"")}')">Edit</button> ` : ""}<button class="danger-btn" onclick="deletePerformanceEntry('${String(entry.id).replace(/'/g,"")}')">Delete</button></td>
+                        <td><button class="small-btn" onclick="openPerformanceEdit('${String(entry.id).replace(/'/g,"")}')">Edit</button> <button class="danger-btn" onclick="deletePerformanceEntry('${String(entry.id).replace(/'/g,"")}')">Delete</button></td>
                     </tr>`;
                 }).join("")
             }</tbody></table>`;
