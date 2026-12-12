@@ -5121,6 +5121,13 @@ function getPerformanceBatchId(entry, fallbackBatchId = "") {
 function cleanPerformanceNote(note) {
     return String(note || "").replace(/\s*\[\[BATCH_ID:[^\]]+\]\]/g, "").trim();
 }
+function getLinkedPayoutForBatch(batchId) {
+    return (performanceEntries || []).find(item => item.entryType === "payout" &&
+        String(getPerformanceBatchId(item)) === String(batchId)) || null;
+}
+function isLinkedPayoutEntry(entry) {
+    return entry?.entryType === "payout" && Boolean(getPerformanceBatchId(entry));
+}
 function selectedPerformanceBatchIds(visibleBatchEntries) {
     return new Set((visibleBatchEntries || []).map(entry => String(entry.id)));
 }
@@ -5434,7 +5441,9 @@ function openPerformanceEdit(id) {
         <div class="form-group"><label>Duration (days) — Optional</label><input id="editPerfDuration" type="number" min="0" step="1" value="${Number(entry.durationDays || 0)}"></div>
         <div class="form-group"><label>Passed</label><input id="editPerfPassed" type="number" min="0" step="1" value="${Number(entry.passed || 0)}"></div>
         <div class="form-group"><label>Failed</label><input id="editPerfFailed" type="number" min="0" step="1" value="${Number(entry.failed || 0)}"></div>
-        <div class="form-group"><label>Running</label><input id="editPerfRunning" type="number" min="0" step="1" value="${Number(entry.running || 0)}"></div>` : ""}
+        <div class="form-group"><label>Running</label><input id="editPerfRunning" type="number" min="0" step="1" value="${Number(entry.running || 0)}"></div>
+        <div class="form-group"><label>Payout Received ($)</label><input id="editPerfPayoutAmount" type="number" min="0" step="0.01" value="${Number(getLinkedPayoutForBatch(entry.id)?.amount || 0)}"></div>
+        <div class="form-group"><label>Funded Accounts Paid Out</label><input id="editPerfPaidOut" type="number" min="0" step="1" value="${Number(getLinkedPayoutForBatch(entry.id)?.quantity || 0)}"></div>` : ""}
       ${showBatch ? `<div class="form-group"><label>Linked evaluation batch</label><select id="editPerfBatch" required>${batchOptions}</select></div>` : ""}
       <div class="form-group" style="grid-column:1/-1"><label>Note / Prop firm</label><input id="editPerfNote" maxlength="250" value="${escapeHtml(cleanPerformanceNote(entry.note))}"></div>
     `;
@@ -5465,6 +5474,13 @@ async function savePerformanceEdit(event) {
         values.passed = Math.floor(Number(document.getElementById("editPerfPassed").value));
         values.failed = Math.floor(Number(document.getElementById("editPerfFailed").value));
         values.running = Math.floor(Number(document.getElementById("editPerfRunning").value));
+        const payoutAmount = Number(document.getElementById("editPerfPayoutAmount").value || 0);
+        const paidOutCount = Math.floor(Number(document.getElementById("editPerfPaidOut").value || 0));
+        if (!Number.isFinite(payoutAmount) || payoutAmount < 0 || !Number.isInteger(paidOutCount) || paidOutCount < 0 ||
+            ((payoutAmount > 0 && paidOutCount < 1) || (paidOutCount > 0 && payoutAmount <= 0))) {
+            document.getElementById("performanceEditMessage").textContent = "Enter both a payout amount and at least one funded account paid out, or leave both as zero.";
+            return;
+        }
         if (!Number.isInteger(values.quantity) || values.quantity < 1 ||
             ![values.duration_days, values.passed, values.failed, values.running].every(v => Number.isInteger(v) && v >= 0) ||
             values.passed + values.failed + values.running > values.quantity) {
@@ -5500,6 +5516,38 @@ async function savePerformanceEdit(event) {
             .update(values).eq("id", entry.id).eq("user_id", currentSession.user.id);
         if (error) throw error;
 
+        if (entry.entryType === "eval_purchase") {
+            const payoutAmount = Number(document.getElementById("editPerfPayoutAmount").value || 0);
+            const paidOutCount = Math.floor(Number(document.getElementById("editPerfPaidOut").value || 0));
+            const existingPayout = getLinkedPayoutForBatch(entry.id);
+            if (payoutAmount > 0 && paidOutCount > 0) {
+                const payoutValues = {
+                    amount: payoutAmount, quantity: paidOutCount,
+                    occurred_on: occurredOn,
+                    note: `${noteText} ${performanceBatchTag(entry.id)}`.trim()
+                };
+                if (existingPayout) {
+                    const { error: payoutUpdateError } = await supabaseClient.from("performance_entries")
+                        .update(payoutValues).eq("id", existingPayout.id).eq("user_id", currentSession.user.id);
+                    if (payoutUpdateError) throw payoutUpdateError;
+                    Object.assign(existingPayout, { amount: payoutAmount, quantity: paidOutCount, occurredOn, note: payoutValues.note });
+                } else {
+                    const { data: payoutInserted, error: payoutInsertError } = await supabaseClient.from("performance_entries")
+                        .insert({ user_id: currentSession.user.id, entry_type: "payout", amount: payoutAmount, quantity: paidOutCount,
+                            duration_days: 0, passed: 0, failed: 0, running: 0, account_id: null,
+                            note: payoutValues.note, occurred_on: occurredOn }).select().single();
+                    if (payoutInsertError) throw payoutInsertError;
+                    performanceEntries.push({ id: payoutInserted.id, entryType: "payout", amount: payoutAmount, quantity: paidOutCount,
+                        durationDays: 0, passed: 0, failed: 0, running: 0, accountId: "", note: payoutValues.note, occurredOn });
+                }
+            } else if (existingPayout) {
+                const { error: payoutDeleteError } = await supabaseClient.from("performance_entries")
+                    .delete().eq("id", existingPayout.id).eq("user_id", currentSession.user.id);
+                if (payoutDeleteError) throw payoutDeleteError;
+                performanceEntries = performanceEntries.filter(item => String(item.id) !== String(existingPayout.id));
+            }
+        }
+
         entry.amount = values.amount;
         entry.occurredOn = values.occurred_on;
         entry.note = values.note;
@@ -5521,6 +5569,19 @@ async function savePerformanceEdit(event) {
 
 async function deletePerformanceEntry(id) {
     if (!currentSession || !confirm("Delete this performance record?")) return;
+    const target = performanceEntries.find(entry => String(entry.id) === String(id));
+    if (target?.entryType === "eval_purchase") {
+        const linkedPayout = getLinkedPayoutForBatch(target.id);
+        if (linkedPayout) {
+            const { error: payoutDeleteError } = await supabaseClient.from("performance_entries")
+                .delete().eq("id", linkedPayout.id).eq("user_id", currentSession.user.id);
+            if (payoutDeleteError) {
+                showPerformanceNotice("Linked payout delete failed: " + payoutDeleteError.message, true);
+                return;
+            }
+            performanceEntries = performanceEntries.filter(entry => String(entry.id) !== String(linkedPayout.id));
+        }
+    }
     const { error } = await supabaseClient
         .from("performance_entries")
         .delete()
@@ -5738,7 +5799,8 @@ function renderPerformanceDashboard() {
         if (!entries.length) {
             table.innerHTML = '<div class="empty">No performance records yet. Add your first record above.</div>';
         } else {
-            const sorted = [...entries].sort((a,b) => String(b.occurredOn).localeCompare(String(a.occurredOn)));
+            // Linked payout rows remain stored for reporting, but are displayed inside their Evaluation Purchase row.
+            const sorted = [...entries].filter(entry => !isLinkedPayoutEntry(entry)).sort((a,b) => String(b.occurredOn).localeCompare(String(a.occurredOn)));
             table.innerHTML = `<table style="min-width:760px"><thead><tr><th>Date</th><th>Type</th><th>Amount</th><th>Total / Passed / Failed / Running</th><th>Account</th><th>Note</th><th>Action</th></tr></thead><tbody>${
                 sorted.map(entry => {
                     const account = (data.accounts || []).find(item => String(item.id) === String(entry.accountId));
@@ -5747,8 +5809,9 @@ function renderPerformanceDashboard() {
                         entry.entryType === "eval_pass" ? "pass" :
                         entry.entryType === "eval_fail" ? "fail" : "";
                     const amountText = entry.amount ? money(entry.amount) : "—";
+                    const linkedPayout = entry.entryType === "eval_purchase" ? getLinkedPayoutForBatch(entry.id) : null;
                     const quantityText = entry.entryType === "eval_purchase"
-                        ? `${Number(entry.quantity || 1)} total · ${Number(entry.passed || 0)} passed · ${Number(entry.failed || 0)} failed · ${Number(entry.running || 0)} running · ${Number(entry.durationDays || 0)} days`
+                        ? `${Number(entry.quantity || 1)} total · ${Number(entry.passed || 0)} passed · ${Number(entry.failed || 0)} failed · ${Number(entry.running || 0)} running · ${Number(entry.durationDays || 0)} days${linkedPayout ? ` · ${money(linkedPayout.amount)} payout · ${Number(linkedPayout.quantity || 0)} funded paid out` : " · No payout yet"}`
                         : entry.entryType === "payout" ? `${Number(entry.quantity || 1)} funded account(s) paid out` : "—";
                     return `<tr>
                         <td>${escapeHtml(entry.occurredOn || "")}</td>
