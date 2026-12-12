@@ -204,6 +204,27 @@ textarea:focus{
     flex-wrap:wrap;
 }
 
+.profile-menu-wrap{position:relative}
+.profile-trigger{display:flex;align-items:center;gap:9px;max-width:340px}
+.profile-trigger .user-email{max-width:230px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.profile-avatar{font-size:16px}
+.profile-dropdown{position:absolute;right:0;top:calc(100% + 9px);z-index:1000;min-width:205px;padding:7px;background:#151f35;border:1px solid #334263;border-radius:11px;box-shadow:0 14px 35px rgba(0,0,0,.4)}
+.profile-dropdown button{display:block;width:100%;text-align:left;padding:11px 12px;border:0;border-radius:7px;background:transparent;color:#e8ecf7}
+.profile-dropdown button:hover{background:#243453}
+.profile-dropdown .profile-logout{color:#ffabb4}
+.profile-menu-divider{height:1px;background:#334263;margin:5px 2px}
+.settings-modal{position:fixed;inset:0;z-index:2000;background:rgba(3,8,20,.76);display:flex;align-items:center;justify-content:center;padding:20px;overflow:auto}
+.settings-dialog{width:min(680px,100%);max-height:calc(100vh - 40px);overflow:auto;background:#111a2e;border:1px solid #334263;border-radius:16px;padding:22px;box-shadow:0 24px 70px rgba(0,0,0,.55)}
+.settings-dialog-head{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;margin-bottom:16px}
+.settings-dialog-head h2{margin:0 0 6px}
+.settings-dialog-head p{margin:0;color:#91a0bf;font-size:13px}
+.modal-close{padding:7px 10px}
+.settings-card{margin:0!important}
+.profile-dialog{max-width:520px}
+.profile-detail-row{display:flex;flex-direction:column;gap:6px;padding:14px 0 20px;color:#9eabc7}
+.profile-detail-row strong{color:#eef2ff;overflow-wrap:anywhere}
+@media(max-width:600px){.profile-trigger .user-email{max-width:145px}.settings-dialog{padding:16px}}
+
 .user-email{
     color:#9ca8c4;
     font-size:13px;
@@ -651,23 +672,53 @@ badge.eval{
                 Connecting...
             </div>
 
-            <div
-                id="loggedInEmail"
-                class="user-email"
-            ></div>
-
-            <button
-                class="secondary-btn"
-                onclick="logout()"
-            >
-                Logout
-            </button>
+            <div class="profile-menu-wrap">
+                <button class="secondary-btn profile-trigger" id="profileMenuButton" onclick="toggleProfileMenu()" aria-haspopup="true" aria-expanded="false">
+                    <span class="profile-avatar">👤</span>
+                    <span id="loggedInEmail" class="user-email">Account</span>
+                    <span aria-hidden="true">▾</span>
+                </button>
+                <div class="profile-dropdown" id="profileDropdown" style="display:none">
+                    <button type="button" onclick="openProfilePanel()">👤 &nbsp; Profile</button>
+                    <button type="button" onclick="openSettingsPanel()">⚙️ &nbsp; Settings</button>
+                    <div class="profile-menu-divider"></div>
+                    <button type="button" class="profile-logout" onclick="logout()">↪ &nbsp; Logout</button>
+                </div>
+            </div>
 
         </div>
 
     </div>
 
-    <div class="card" style="margin:14px 0">
+    <div class="settings-modal" id="settingsModal" style="display:none" onclick="if(event.target===this)closeAccountPanels()">
+        <div class="settings-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsHeading">
+            <div class="settings-dialog-head">
+                <div>
+                    <h2 id="settingsHeading">Settings</h2>
+                    <p>Manage your account security.</p>
+                </div>
+                <button class="secondary-btn modal-close" onclick="closeAccountPanels()" aria-label="Close">✕</button>
+            </div>
+    <div class="card settings-card" style="margin-bottom:16px">
+        <div class="performance-title">
+            <h2 style="margin:0">Change Password</h2>
+            <span class="performance-muted">Account security</span>
+        </div>
+        <p class="performance-muted" style="margin:8px 0 12px">Set a new password for your dashboard account. Use at least 8 characters.</p>
+        <div class="form-group" style="max-width:380px">
+            <label for="newAccountPassword">New Password</label>
+            <input id="newAccountPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Enter new password">
+        </div>
+        <div class="form-group" style="max-width:380px">
+            <label for="confirmAccountPassword">Confirm New Password</label>
+            <input id="confirmAccountPassword" type="password" autocomplete="new-password" minlength="8" placeholder="Re-enter new password">
+        </div>
+        <div class="performance-inline">
+            <button class="primary-btn" id="changePasswordButton" onclick="changeAccountPassword()">Update Password</button>
+        </div>
+        <div id="passwordChangeStatus" class="performance-muted" style="margin-top:10px" aria-live="polite"></div>
+    </div>
+    <div class="card settings-card">
         <div class="performance-title">
             <h2 style="margin:0">Login Security · Two-Factor Authentication</h2>
             <span class="performance-muted">Authenticator app</span>
@@ -690,6 +741,22 @@ badge.eval{
             <button class="secondary-btn" onclick="cancelTotpEnrollment()">Cancel</button>
         </div>
         <div class="performance-muted" style="margin-top:10px">Email OTP as a second factor needs a server-side verification function and email provider configuration. It cannot be securely enabled by a browser-only setting; it is not activated in this version.</div>
+    </div>
+        </div>
+    </div>
+
+    <div class="settings-modal" id="profileModal" style="display:none" onclick="if(event.target===this)closeAccountPanels()">
+        <div class="settings-dialog profile-dialog" role="dialog" aria-modal="true" aria-labelledby="profileHeading">
+            <div class="settings-dialog-head">
+                <div>
+                    <h2 id="profileHeading">Profile</h2>
+                    <p>Your signed-in account details.</p>
+                </div>
+                <button class="secondary-btn modal-close" onclick="closeAccountPanels()" aria-label="Close">✕</button>
+            </div>
+            <div class="profile-detail-row"><span>Account email</span><strong id="profileEmail">—</strong></div>
+            <button class="secondary-btn" onclick="openSettingsPanel()">⚙️ &nbsp; Open Settings</button>
+        </div>
     </div>
 
 
@@ -1115,14 +1182,13 @@ badge.eval{
 
         <div class="card" style="margin-top:16px">
             <h2>Add Performance Record</h2>
-            <div class="notice">Record evaluation batches, fees and payouts here. Fees and payouts must be assigned to a batch. For each payout, enter how many funded accounts were paid out; you can edit this count later.</div>
+            <div class="notice">Record evaluation batches and other fees here. Enter any payout received and funded accounts paid out inside the Evaluation Purchase form; the payout is automatically linked to that new batch.</div>
             <div class="performance-form">
                 <div class="form-group">
                     <label>Record type</label>
                     <select id="perfType" onchange="updatePerformanceForm()">
                         <option value="eval_purchase">Evaluation Purchase (bulk)</option>
                         <option value="expense">Other Expense / Fee</option>
-                        <option value="payout">Payout Received</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -1133,9 +1199,17 @@ badge.eval{
                     <label id="perfQuantityLabel">Evaluation quantity</label>
                     <input id="perfQuantity" type="number" min="1" step="1" value="1" placeholder="e.g. 10">
                 </div>
-                <div class="form-group">
-                    <label>Duration (days)</label>
-                    <input id="perfDuration" type="number" min="0" step="1" value="0" placeholder="e.g. 7 or 10">
+                <div class="form-group" id="perfDurationGroup">
+                    <label>Duration (days) (optional)</label>
+                    <input id="perfDuration" type="number" min="0" step="1" value="" placeholder="Optional">
+                </div>
+                <div class="form-group" id="perfPayoutAmountGroup">
+                    <label>Payout Received ($)</label>
+                    <input id="perfPayoutAmount" type="number" min="0" step="0.01" value="0" placeholder="0.00">
+                </div>
+                <div class="form-group" id="perfPaidOutGroup">
+                    <label>Funded Accounts Paid Out</label>
+                    <input id="perfPaidOut" type="number" min="0" step="1" value="0" placeholder="e.g. 2">
                 </div>
                 <div class="form-group">
                     <label>Passed (this batch)</label>
@@ -1152,10 +1226,6 @@ badge.eval{
                 <div class="form-group" id="perfBatchGroup">
                     <label>Apply to selected batch</label>
                     <select id="perfBatch"><option value="">Select a batch</option></select>
-                </div>
-                <div class="form-group">
-                    <label>Related account (optional)</label>
-                    <select id="perfAccount"><option value="">No account linked</option></select>
                 </div>
                 <div class="form-group">
                     <label>Date</label>
@@ -1963,6 +2033,80 @@ async function verifyLoginMfa() {
         await startCloudApp(currentSession);
     } catch (error) {
         showAuthError("Authenticator code verification failed: " + error.message);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+function toggleProfileMenu(){
+    const menu=document.getElementById("profileDropdown");
+    const button=document.getElementById("profileMenuButton");
+    const opening=menu.style.display!=="block";
+    menu.style.display=opening?"block":"none";
+    button.setAttribute("aria-expanded",opening?"true":"false");
+}
+function closeProfileMenu(){
+    const menu=document.getElementById("profileDropdown");
+    const button=document.getElementById("profileMenuButton");
+    if(menu) menu.style.display="none";
+    if(button) button.setAttribute("aria-expanded","false");
+}
+function closeAccountPanels(){
+    document.getElementById("settingsModal").style.display="none";
+    document.getElementById("profileModal").style.display="none";
+}
+function openProfilePanel(){
+    closeProfileMenu();
+    document.getElementById("profileEmail").textContent=currentSession?.user?.email||"—";
+    document.getElementById("profileModal").style.display="flex";
+}
+function openSettingsPanel(){
+    closeProfileMenu();
+    document.getElementById("profileModal").style.display="none";
+    document.getElementById("settingsModal").style.display="flex";
+    refreshMfaSettings();
+}
+document.addEventListener("click",function(event){
+    const wrap=document.querySelector(".profile-menu-wrap");
+    if(wrap&&!wrap.contains(event.target)) closeProfileMenu();
+});
+
+async function changeAccountPassword() {
+    const passwordInput = document.getElementById("newAccountPassword");
+    const confirmInput = document.getElementById("confirmAccountPassword");
+    const status = document.getElementById("passwordChangeStatus");
+    const button = document.getElementById("changePasswordButton");
+    const password = passwordInput?.value || "";
+    const confirmation = confirmInput?.value || "";
+
+    if (!currentSession?.user) {
+        status.textContent = "Please sign in again before changing your password.";
+        return;
+    }
+    if (password.length < 8) {
+        status.textContent = "Password must be at least 8 characters long.";
+        passwordInput?.focus();
+        return;
+    }
+    if (password !== confirmation) {
+        status.textContent = "The passwords do not match.";
+        confirmInput?.focus();
+        return;
+    }
+    if (!confirm("Update the password for this account?")) return;
+
+    button.disabled = true;
+    status.textContent = "Updating password…";
+    try {
+        const { data, error } = await supabaseClient.auth.updateUser({ password });
+        if (error) throw error;
+        passwordInput.value = "";
+        confirmInput.value = "";
+        status.textContent = "Password updated successfully.";
+        alert("Your password has been changed successfully.");
+    } catch (error) {
+        console.error("Password update failed:", error);
+        status.textContent = "Could not update password: " + (error.message || "Please sign in again and retry.");
     } finally {
         button.disabled = false;
     }
@@ -5009,15 +5153,19 @@ function updatePerformanceForm() {
     const amount = document.getElementById("perfAmount");
     const quantityLabel = document.getElementById("perfQuantityLabel");
     const quantityInput = document.getElementById("perfQuantity");
-    if (quantityLabel) quantityLabel.textContent = type === "payout" ? "Funded accounts paid out" : "Evaluation quantity";
-    if (quantityInput) quantityInput.placeholder = type === "payout" ? "e.g. 2" : "e.g. 10";
-    ["perfDuration","perfPassed","perfFailed","perfRunning"].forEach(id => {
+    if (quantityLabel) quantityLabel.textContent = "Evaluation quantity";
+    if (quantityInput) quantityInput.placeholder = "e.g. 10";
+    ["perfDuration","perfPassed","perfFailed","perfRunning","perfPayoutAmount","perfPaidOut"].forEach(id => {
         const input = document.getElementById(id);
         const group = input?.closest(".form-group");
         if (group) group.style.display = type === "eval_purchase" ? "" : "none";
     });
     const batchGroup = document.getElementById("perfBatchGroup");
-    if (batchGroup) batchGroup.style.display = ["expense","payout"].includes(type) ? "" : "none";
+    if (batchGroup) batchGroup.style.display = type === "expense" ? "" : "none";
+    const payoutAmountGroup = document.getElementById("perfPayoutAmountGroup");
+    const paidOutGroup = document.getElementById("perfPaidOutGroup");
+    if (payoutAmountGroup) payoutAmountGroup.style.display = type === "eval_purchase" ? "" : "none";
+    if (paidOutGroup) paidOutGroup.style.display = type === "eval_purchase" ? "" : "none";
     if (amount) amount.placeholder = "0.00";
 }
 
@@ -5079,11 +5227,12 @@ async function addPerformanceEntry() {
     const passed = Math.floor(Number(document.getElementById("perfPassed").value || 0));
     const failed = Math.floor(Number(document.getElementById("perfFailed").value || 0));
     const running = Math.floor(Number(document.getElementById("perfRunning").value || 0));
-    const accountId = document.getElementById("perfAccount").value || null;
+    const payoutReceived = Number(document.getElementById("perfPayoutAmount")?.value || 0);
+    const fundedAccountsPaidOut = Math.floor(Number(document.getElementById("perfPaidOut")?.value || 0));
     const occurredOn = document.getElementById("perfDate").value;
     const userNote = document.getElementById("perfNote").value.trim();
     const selectedBatchId = document.getElementById("perfBatch")?.value || "";
-    const note = ["expense","payout"].includes(entryType)
+    const note = entryType === "expense"
         ? `${userNote} ${performanceBatchTag(selectedBatchId)}`.trim()
         : userNote;
 
@@ -5091,27 +5240,27 @@ async function addPerformanceEntry() {
     if (!occurredOn) return alert("Please select a date.");
     if (!Number.isFinite(amount) || amount < 0) return alert("Enter a valid non-negative amount.");
     if (!Number.isInteger(quantity) || quantity < 1) return alert(entryType === "payout" ? "Funded accounts paid out must be at least 1." : "Evaluation quantity must be at least 1.");
-    if (!Number.isInteger(durationDays) || durationDays < 0) return alert("Duration must be zero or more days.");
+    if (!Number.isInteger(durationDays) || durationDays < 0) return alert("Duration must be a whole number of zero or more days.");
+    if (entryType === "eval_purchase") {
+        if (!Number.isFinite(payoutReceived) || payoutReceived < 0 || !Number.isInteger(fundedAccountsPaidOut) || fundedAccountsPaidOut < 0) return alert("Enter a valid payout amount and funded accounts paid-out count.");
+        if ((payoutReceived > 0 && fundedAccountsPaidOut < 1) || (fundedAccountsPaidOut > 0 && payoutReceived <= 0)) return alert("Enter both a payout amount and at least one funded account paid out, or leave both as zero.");
+    }
     if (![passed, failed, running].every(v => Number.isInteger(v) && v >= 0)) return alert("Passed, Failed and Running must be non-negative whole numbers.");
     if (entryType === "eval_purchase" && passed + failed + running > quantity) return alert("Passed + Failed + Running cannot exceed Total Evaluations.");
-    if (["expense","payout"].includes(entryType) && !selectedBatchId) return alert("Please select the batch for this record.");
-    if (["eval_purchase","expense","payout"].includes(entryType) && amount <= 0) {
+    if (entryType === "expense" && !selectedBatchId) return alert("Please select the batch for this record.");
+    if (["eval_purchase","expense"].includes(entryType) && amount <= 0) {
         return alert("Enter an amount greater than zero for this record type.");
     }
-    if (entryType === "eval_purchase" && durationDays < 1) {
-        return alert("For an evaluation purchase, enter the number of days (for example 7 or 10).");
-    }
-
     const payload = {
         user_id: currentSession.user.id,
         entry_type: entryType,
         amount,
-        quantity: ["eval_purchase","payout"].includes(entryType) ? quantity : 1,
+        quantity: entryType === "eval_purchase" ? quantity : 1,
         duration_days: entryType === "eval_purchase" ? durationDays : 0,
         passed: entryType === "eval_purchase" ? passed : 0,
         failed: entryType === "eval_purchase" ? failed : 0,
         running: entryType === "eval_purchase" ? running : 0,
-        account_id: accountId,
+        account_id: null,
         note,
         occurred_on: occurredOn
     };
@@ -5127,6 +5276,36 @@ async function addPerformanceEntry() {
         return;
     }
 
+    let linkedPayout = null;
+    let linkedPayoutError = "";
+    if (entryType === "eval_purchase" && payoutReceived > 0 && fundedAccountsPaidOut > 0) {
+        const payoutPayload = {
+            user_id: currentSession.user.id,
+            entry_type: "payout",
+            amount: payoutReceived,
+            quantity: fundedAccountsPaidOut,
+            duration_days: 0,
+            passed: 0,
+            failed: 0,
+            running: 0,
+            account_id: null,
+            note: `${userNote} ${performanceBatchTag(inserted.id)}`.trim(),
+            occurred_on: occurredOn
+        };
+        const { data: payoutInserted, error: payoutError } = await supabaseClient
+            .from("performance_entries").insert(payoutPayload).select().single();
+        if (payoutError) {
+            linkedPayoutError = payoutError.message;
+        } else {
+            linkedPayout = {
+                id: payoutInserted.id, entryType: payoutInserted.entry_type,
+                amount: Number(payoutInserted.amount || 0), quantity: Number(payoutInserted.quantity || 1),
+                durationDays: 0, passed: 0, failed: 0, running: 0, accountId: "",
+                note: payoutInserted.note || "", occurredOn: payoutInserted.occurred_on
+            };
+        }
+    }
+
     performanceEntries.unshift({
         id: inserted.id,
         entryType: inserted.entry_type,
@@ -5136,21 +5315,25 @@ async function addPerformanceEntry() {
         passed: Number(inserted.passed || 0),
         failed: Number(inserted.failed || 0),
         running: Number(inserted.running || 0),
-        accountId: inserted.account_id || "",
+        accountId: "",
         note: inserted.note || "",
         occurredOn: inserted.occurred_on
     });
+    if (linkedPayout) performanceEntries.unshift(linkedPayout);
 
     document.getElementById("perfAmount").value = "";
     document.getElementById("perfQuantity").value = "1";
-    document.getElementById("perfDuration").value = "0";
+    document.getElementById("perfDuration").value = "";
+    document.getElementById("perfPayoutAmount").value = "0";
+    document.getElementById("perfPaidOut").value = "0";
     document.getElementById("perfPassed").value = "0";
     document.getElementById("perfFailed").value = "0";
     document.getElementById("perfRunning").value = "0";
     document.getElementById("perfNote").value = "";
     clearPerformanceNotice();
     renderPerformanceDashboard();
-    showPerformanceNotice("Record saved to Supabase.");
+    if (linkedPayoutError) showPerformanceNotice("Evaluation purchase saved, but linked payout could not be saved: " + linkedPayoutError, true);
+    else showPerformanceNotice(linkedPayout ? "Evaluation purchase and linked payout saved to Supabase." : "Record saved to Supabase.");
 }
 
 async function editEvaluationBatch(id) {
@@ -5236,10 +5419,6 @@ function openPerformanceEdit(id) {
         const name = getEvaluationBatchNameMap(batches).get(String(batch.id)) || "BATCH";
         return `<option value="${escapeHtml(String(batch.id))}" ${String(getPerformanceBatchId(entry)) === String(batch.id) ? "selected" : ""}>${escapeHtml(name + " · " + (batch.occurredOn || ""))}</option>`;
     }).join("");
-    const accountOptions = ['<option value="">No account linked</option>'].concat((data.accounts || []).map(account =>
-        `<option value="${escapeHtml(String(account.id))}" ${String(entry.accountId || "") === String(account.id) ? "selected" : ""}>${escapeHtml(`${account.firm} · $${Number(account.size).toLocaleString()} · ${account.accountNumber || account.stage}`)}</option>`
-    )).join("");
-
     const isEval = entry.entryType === "eval_purchase";
     const isPayout = entry.entryType === "payout";
     const showBatch = !isEval;
@@ -5249,12 +5428,11 @@ function openPerformanceEdit(id) {
       <div class="form-group"><label>Total amount ($)</label><input id="editPerfAmount" type="number" min="0" step="0.01" value="${Number(entry.amount || 0)}" required></div>
       ${isEval || isPayout ? `<div class="form-group"><label>${isPayout ? "Funded accounts paid out" : "Total evaluations"}</label><input id="editPerfQuantity" type="number" min="1" step="1" value="${Number(entry.quantity || 1)}" required></div>` : ""}
       ${isEval ? `
-        <div class="form-group"><label>Duration (days)</label><input id="editPerfDuration" type="number" min="1" step="1" value="${Number(entry.durationDays || 1)}"></div>
+        <div class="form-group"><label>Duration (days) (optional)</label><input id="editPerfDuration" type="number" min="0" step="1" value="${Number(entry.durationDays || 0)}"></div>
         <div class="form-group"><label>Passed</label><input id="editPerfPassed" type="number" min="0" step="1" value="${Number(entry.passed || 0)}"></div>
         <div class="form-group"><label>Failed</label><input id="editPerfFailed" type="number" min="0" step="1" value="${Number(entry.failed || 0)}"></div>
         <div class="form-group"><label>Running</label><input id="editPerfRunning" type="number" min="0" step="1" value="${Number(entry.running || 0)}"></div>` : ""}
       ${showBatch ? `<div class="form-group"><label>Linked evaluation batch</label><select id="editPerfBatch" required>${batchOptions}</select></div>` : ""}
-      <div class="form-group"><label>Related account</label><select id="editPerfAccount">${accountOptions}</select></div>
       <div class="form-group" style="grid-column:1/-1"><label>Note / Prop firm</label><input id="editPerfNote" maxlength="250" value="${escapeHtml(cleanPerformanceNote(entry.note))}"></div>
     `;
     document.getElementById("performanceEditMessage").textContent = "";
@@ -5274,9 +5452,8 @@ async function savePerformanceEdit(event) {
 
     const amount = Number(document.getElementById("editPerfAmount").value);
     const occurredOn = document.getElementById("editPerfDate").value;
-    const accountId = document.getElementById("editPerfAccount").value || null;
     const noteText = document.getElementById("editPerfNote").value.trim();
-    const values = { amount, occurred_on: occurredOn, account_id: accountId };
+    const values = { amount, occurred_on: occurredOn };
     let note = noteText;
 
     if (entry.entryType === "eval_purchase") {
@@ -5287,7 +5464,7 @@ async function savePerformanceEdit(event) {
         values.running = Math.floor(Number(document.getElementById("editPerfRunning").value));
         if (!Number.isInteger(values.quantity) || values.quantity < 1 ||
             ![values.duration_days, values.passed, values.failed, values.running].every(v => Number.isInteger(v) && v >= 0) ||
-            values.duration_days < 1 || values.passed + values.failed + values.running > values.quantity) {
+            values.passed + values.failed + values.running > values.quantity) {
             document.getElementById("performanceEditMessage").textContent = "Check the evaluation count, duration and status totals.";
             return;
         }
@@ -5322,7 +5499,6 @@ async function savePerformanceEdit(event) {
 
         entry.amount = values.amount;
         entry.occurredOn = values.occurred_on;
-        entry.accountId = values.account_id || "";
         entry.note = values.note;
         if (values.quantity !== undefined) entry.quantity = values.quantity;
         if (values.duration_days !== undefined) entry.durationDays = values.duration_days;
