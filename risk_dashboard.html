@@ -1203,16 +1203,18 @@ badge.eval{
                     <label>Duration (days) — Optional</label>
                     <input id="perfDuration" type="number" min="0" step="1" value="" placeholder="Optional">
                 </div>
-                <div id="perfPayoutSectionTitle" style="grid-column:1/-1;margin:4px 0 -4px;padding:10px 12px;border:1px solid var(--border-color,#334155);border-radius:8px;font-weight:700;">
-                    Payout Details (Evaluation Purchase only)
-                </div>
-                <div class="form-group" id="perfPayoutAmountGroup">
-                    <label>Payout Received ($)</label>
-                    <input id="perfPayoutAmount" type="number" min="0" step="0.01" value="0" placeholder="Enter payout received">
-                </div>
-                <div class="form-group" id="perfPaidOutGroup">
-                    <label>Funded Accounts Paid Out</label>
-                    <input id="perfPaidOut" type="number" min="0" step="1" value="0" placeholder="Enter number of paid-out accounts">
+                <div id="perfPayoutSection" style="grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;padding:12px;border:1px solid #3b526f;border-radius:10px;background:#0d1929;">
+                    <div id="perfPayoutSectionTitle" style="grid-column:1/-1;font-weight:700;color:#8eeaff;">
+                        Evaluation Purchase · Payout Details
+                    </div>
+                    <div class="form-group" id="perfPayoutAmountGroup">
+                        <label>Payout Received ($)</label>
+                        <input id="perfPayoutAmount" type="number" min="0" step="0.01" value="0" placeholder="Enter payout received">
+                    </div>
+                    <div class="form-group" id="perfPaidOutGroup">
+                        <label>Funded Accounts Paid Out</label>
+                        <input id="perfPaidOut" type="number" min="0" step="1" value="0" placeholder="Enter number of paid-out accounts">
+                    </div>
                 </div>
                 <div class="form-group">
                     <label>Passed (this batch)</label>
@@ -1862,6 +1864,7 @@ document.addEventListener(
         calculateRisk();
         const dateInput = document.getElementById("perfDate");
         if (dateInput) dateInput.value = new Date().toISOString().slice(0,10);
+        updatePerformanceForm();
 
     }
 );
@@ -5168,10 +5171,10 @@ function updatePerformanceForm() {
     if (batchGroup) batchGroup.style.display = type === "expense" ? "" : "none";
     const payoutAmountGroup = document.getElementById("perfPayoutAmountGroup");
     const paidOutGroup = document.getElementById("perfPaidOutGroup");
-    const payoutSectionTitle = document.getElementById("perfPayoutSectionTitle");
+    const payoutSection = document.getElementById("perfPayoutSection");
+    if (payoutSection) payoutSection.style.display = type === "eval_purchase" ? "grid" : "none";
     if (payoutAmountGroup) payoutAmountGroup.style.display = type === "eval_purchase" ? "" : "none";
     if (paidOutGroup) paidOutGroup.style.display = type === "eval_purchase" ? "" : "none";
-    if (payoutSectionTitle) payoutSectionTitle.style.display = type === "eval_purchase" ? "" : "none";
     if (amount) amount.placeholder = "0.00";
 }
 
@@ -5355,7 +5358,7 @@ async function editEvaluationBatch(id) {
     if (failed === null) return;
     const running = prompt("Running:", String(batch.running || 0));
     if (running === null) return;
-    const duration = prompt("Duration in days:", String(batch.durationDays || 0));
+    const duration = prompt("Duration in days (optional — leave blank if unknown):", String(batch.durationDays || ""));
     if (duration === null) return;
 
     const values = {
