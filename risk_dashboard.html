@@ -1200,11 +1200,11 @@ badge.eval{
                     <input id="perfQuantity" type="number" min="1" step="1" value="1" placeholder="e.g. 10">
                 </div>
                 <div class="form-group" id="perfDurationGroup">
-                    <label>Duration (days) (optional)</label>
+                    <label>Duration (days) — Optional</label>
                     <input id="perfDuration" type="number" min="0" step="1" value="" placeholder="Optional">
                 </div>
                 <div id="perfPayoutSectionTitle" style="grid-column:1/-1;margin:4px 0 -4px;padding:10px 12px;border:1px solid var(--border-color,#334155);border-radius:8px;font-weight:700;">
-                    Payout Details · Evaluation Purchase Only
+                    Payout Details (Evaluation Purchase only)
                 </div>
                 <div class="form-group" id="perfPayoutAmountGroup">
                     <label>Payout Received ($)</label>
@@ -5151,6 +5151,7 @@ function clearPerformanceNotice() {
     if (el) el.innerHTML = "";
 }
 
+// v10: payout fields are part of Evaluation Purchase only; never a standalone form type.
 function updatePerformanceForm() {
     const type = document.getElementById("perfType").value;
     const amount = document.getElementById("perfAmount");
@@ -5433,7 +5434,7 @@ function openPerformanceEdit(id) {
       <div class="form-group"><label>Total amount ($)</label><input id="editPerfAmount" type="number" min="0" step="0.01" value="${Number(entry.amount || 0)}" required></div>
       ${isEval || isPayout ? `<div class="form-group"><label>${isPayout ? "Funded accounts paid out" : "Total evaluations"}</label><input id="editPerfQuantity" type="number" min="1" step="1" value="${Number(entry.quantity || 1)}" required></div>` : ""}
       ${isEval ? `
-        <div class="form-group"><label>Duration (days) (optional)</label><input id="editPerfDuration" type="number" min="0" step="1" value="${Number(entry.durationDays || 0)}"></div>
+        <div class="form-group"><label>Duration (days) — Optional</label><input id="editPerfDuration" type="number" min="0" step="1" value="${Number(entry.durationDays || 0)}"></div>
         <div class="form-group"><label>Passed</label><input id="editPerfPassed" type="number" min="0" step="1" value="${Number(entry.passed || 0)}"></div>
         <div class="form-group"><label>Failed</label><input id="editPerfFailed" type="number" min="0" step="1" value="${Number(entry.failed || 0)}"></div>
         <div class="form-group"><label>Running</label><input id="editPerfRunning" type="number" min="0" step="1" value="${Number(entry.running || 0)}"></div>` : ""}
