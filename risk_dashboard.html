@@ -985,7 +985,7 @@ badge.eval{
                     <strong id="pFundedAccounts">0</strong>
                 </div>
                 <div class="performance-metric">
-                    <div><span>Accounts paid out</span><small>Funded accounts with at least one payout</small></div>
+                    <div><span>Accounts paid out</span><small>Manually entered count across payout records</small></div>
                     <strong id="pPaidOut">0</strong>
                 </div>
                 <div class="performance-metric">
@@ -993,12 +993,8 @@ badge.eval{
                     <strong id="pPaidRate">0%</strong>
                 </div>
                 <div class="performance-metric">
-                    <div><span>Eval → payout</span><small>Passed evaluations with a linked payout</small></div>
+                    <div><span>Eval → payout</span><small>Total paid-out accounts ÷ evaluations purchased</small></div>
                     <strong id="pEvalPayout">0%</strong>
-                </div>
-                <div class="performance-metric">
-                    <div><span>Sim profit</span><small>Manually recorded simulated profit</small></div>
-                    <strong id="pSimProfit">$0</strong>
                 </div>
             </div>
 
@@ -1021,7 +1017,7 @@ badge.eval{
                     <strong id="pMonthlyAvg">$0.00</strong>
                 </div>
                 <div class="performance-metric">
-                    <div><span>Payouts + sim</span><small>Received payouts plus simulated profit</small></div>
+                    <div><span>Net payouts</span><small>Total payouts received</small></div>
                     <strong id="pPayoutsSim">$0.00</strong>
                 </div>
             </div>
@@ -1066,7 +1062,7 @@ badge.eval{
 
         <div class="card" style="margin-top:16px">
             <h2>Add Performance Record</h2>
-            <div class="notice">Record evaluation outcomes, fees, payouts and simulated profit here. Link payouts to an account to calculate paid-out account metrics.</div>
+            <div class="notice">Record evaluation batches, fees and payouts here. For each payout record, enter how many funded accounts have been paid out. You can edit this count later.</div>
             <div class="performance-form">
                 <div class="form-group">
                     <label>Record type</label>
@@ -1078,7 +1074,6 @@ badge.eval{
                         <option value="eval_running">Evaluation Running</option>
                         <option value="eval_reset">Evaluation Reset</option>
                         <option value="payout">Payout Received</option>
-                        <option value="sim_profit">Simulated Profit</option>
                     </select>
                 </div>
                 <div class="form-group">
@@ -1086,7 +1081,7 @@ badge.eval{
                     <input id="perfAmount" type="number" min="0" step="0.01" placeholder="0.00">
                 </div>
                 <div class="form-group">
-                    <label>Evaluation quantity</label>
+                    <label id="perfQuantityLabel">Evaluation quantity</label>
                     <input id="perfQuantity" type="number" min="1" step="1" value="1" placeholder="e.g. 10">
                 </div>
                 <div class="form-group">
@@ -4707,7 +4702,6 @@ const PERFORMANCE_TYPES = {
     eval_running: "Evaluation Running",
     eval_reset: "Evaluation Reset",
     payout: "Payout Received",
-    sim_profit: "Simulated Profit"
 };
 
 function money(value) {
@@ -4731,6 +4725,10 @@ function clearPerformanceNotice() {
 function updatePerformanceForm() {
     const type = document.getElementById("perfType").value;
     const amount = document.getElementById("perfAmount");
+    const quantityLabel = document.getElementById("perfQuantityLabel");
+    const quantityInput = document.getElementById("perfQuantity");
+    if (quantityLabel) quantityLabel.textContent = type === "payout" ? "Funded accounts paid out" : "Evaluation quantity";
+    if (quantityInput) quantityInput.placeholder = type === "payout" ? "e.g. 2" : "e.g. 10";
     if (["eval_pass","eval_fail","eval_running"].includes(type)) {
         amount.value = "0";
         amount.placeholder = "0.00 (optional)";
@@ -4804,11 +4802,11 @@ async function addPerformanceEntry() {
     if (!PERFORMANCE_TYPES[entryType]) return alert("Select a valid record type.");
     if (!occurredOn) return alert("Please select a date.");
     if (!Number.isFinite(amount) || amount < 0) return alert("Enter a valid non-negative amount.");
-    if (!Number.isInteger(quantity) || quantity < 1) return alert("Evaluation quantity must be at least 1.");
+    if (!Number.isInteger(quantity) || quantity < 1) return alert(entryType === "payout" ? "Funded accounts paid out must be at least 1." : "Evaluation quantity must be at least 1.");
     if (!Number.isInteger(durationDays) || durationDays < 0) return alert("Duration must be zero or more days.");
     if (![passed, failed, running].every(v => Number.isInteger(v) && v >= 0)) return alert("Passed, Failed and Running must be non-negative whole numbers.");
     if (entryType === "eval_purchase" && passed + failed + running > quantity) return alert("Passed + Failed + Running cannot exceed Total Evaluations.");
-    if (["eval_purchase","expense","payout","sim_profit"].includes(entryType) && amount <= 0) {
+    if (["eval_purchase","expense","payout"].includes(entryType) && amount <= 0) {
         return alert("Enter an amount greater than zero for this record type.");
     }
     if (entryType === "eval_purchase" && durationDays < 1) {
@@ -4819,7 +4817,7 @@ async function addPerformanceEntry() {
         user_id: currentSession.user.id,
         entry_type: entryType,
         amount,
-        quantity: entryType === "eval_purchase" ? quantity : 1,
+        quantity: ["eval_purchase","payout"].includes(entryType) ? quantity : 1,
         duration_days: entryType === "eval_purchase" ? durationDays : 0,
         passed: entryType === "eval_purchase" ? passed : 0,
         failed: entryType === "eval_purchase" ? failed : 0,
@@ -4911,6 +4909,29 @@ async function editEvaluationBatch(id) {
     });
     renderPerformanceDashboard();
     showPerformanceNotice("Evaluation batch updated.");
+}
+
+async function editPayoutRecord(id) {
+    const entry = performanceEntries.find(item => String(item.id) === String(id) && item.entryType === "payout");
+    if (!entry || !currentSession) return;
+    const amount = prompt("Payout amount received ($):", String(entry.amount || 0));
+    if (amount === null) return;
+    const quantity = prompt("Total funded accounts paid out for this record:", String(entry.quantity || 1));
+    if (quantity === null) return;
+    const values = { amount: Number(amount), quantity: Math.floor(Number(quantity)) };
+    if (!Number.isFinite(values.amount) || values.amount <= 0 || !Number.isInteger(values.quantity) || values.quantity < 1) {
+        alert("Enter a payout amount greater than zero and a whole account count of at least 1.");
+        return;
+    }
+    const { error } = await supabaseClient.from("performance_entries")
+        .update(values).eq("id", id).eq("user_id", currentSession.user.id);
+    if (error) {
+        showPerformanceNotice("Payout update failed: " + error.message, true);
+        return;
+    }
+    Object.assign(entry, values);
+    renderPerformanceDashboard();
+    showPerformanceNotice("Payout record and paid-out account count updated.");
 }
 
 async function deletePerformanceEntry(id) {
@@ -5041,7 +5062,7 @@ function renderPerformanceDashboard() {
     if (!document.getElementById("performance")) return;
     populatePerformanceAccounts();
 
-    const entries = performanceEntries || [];
+    const entries = (performanceEntries || []).filter(entry => entry.entryType !== "sim_profit");
     const byType = type => entries.filter(entry => entry.entryType === type);
     const sumType = type => byType(type).reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
 
@@ -5062,18 +5083,16 @@ function renderPerformanceDashboard() {
     const totalSpent = sumType("eval_purchase") + sumType("expense") + sumType("eval_reset");
     const visibleBatchCost = visibleBatchEntries.reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
     const visibleBatchAccountIds = new Set(visibleBatchEntries.map(entry => String(entry.accountId || "")).filter(Boolean));
-    const payouts = byType("payout").filter(entry => entry.accountId && visibleBatchAccountIds.has(String(entry.accountId)))
-        .reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
-    const simProfit = byType("sim_profit").filter(entry => entry.accountId && visibleBatchAccountIds.has(String(entry.accountId)))
-        .reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
-    const netProfit = payouts + simProfit - visibleBatchCost;
-    const fundedAccounts = (data.accounts || []).filter(account => account.stage !== "Evaluation");
-    const payoutAccountIds = new Set(byType("payout").filter(entry => entry.accountId).map(entry => String(entry.accountId)));
-    const paidOutAccounts = fundedAccounts.filter(account => payoutAccountIds.has(String(account.id))).length;
-    const paidRate = fundedAccounts.length ? paidOutAccounts / fundedAccounts.length * 100 : 0;
-    const passedAccountIds = new Set(byType("eval_pass").filter(entry => entry.accountId).map(entry => String(entry.accountId)));
-    const evalPayoutCount = fundedAccounts.filter(account => payoutAccountIds.has(String(account.id)) && passedAccountIds.has(String(account.id))).length;
-    const evalPayoutRate = passed ? evalPayoutCount / passed * 100 : 0;
+    const payouts = byType("payout").reduce((sum, entry) => sum + Number(entry.amount || 0), 0);
+    const netProfit = payouts - visibleBatchCost;
+    // Funded accounts are generated from all passed evaluations, independent of the selected batch view.
+    const totalPassedAllBatches = batchEntries.reduce((sum, entry) => sum + Number(entry.passed || 0), 0) + byType("eval_pass").length;
+    const totalEvaluationsAllBatches = batchEntries.reduce((sum, entry) => sum + Number(entry.quantity || 1), 0);
+    const fundedAccounts = totalPassedAllBatches;
+    // Each payout record stores the manually entered number of funded accounts paid out.
+    const paidOutAccounts = byType("payout").reduce((sum, entry) => sum + Number(entry.quantity || 1), 0);
+    const paidRate = fundedAccounts ? paidOutAccounts / fundedAccounts * 100 : 0;
+    const evalPayoutRate = totalEvaluationsAllBatches ? paidOutAccounts / totalEvaluationsAllBatches * 100 : 0;
 
     const now = new Date();
     const cutoff = new Date(now);
@@ -5099,7 +5118,7 @@ function renderPerformanceDashboard() {
     if (netLabel) netLabel.textContent = selectedEvaluationBatchId === "all" ? "NET PROFIT · ALL BATCHES" :
         selectedEvaluationBatchId === "custom" ? "NET PROFIT · SELECTED BATCHES" :
         selectedEvaluationBatchId === "latest" ? "NET PROFIT · LATEST BATCH" : "NET PROFIT · SELECTED BATCH";
-    setText("pNetSubtext", `Linked payouts ${money(payouts)} + linked sim profit ${money(simProfit)} − selected batch cost ${money(visibleBatchCost)}`);
+    setText("pNetSubtext", `Payouts received ${money(payouts)} − selected batch cost ${money(visibleBatchCost)}`);
     setText("pPassRate", passRate.toFixed(1) + "%");
     setText("pPassSub", `${passed} passed of ${completed} completed attempts`);
     setText("pEvalCounts", `Passed ${passed} · Failed ${failed} · Running ${running}`);
@@ -5116,17 +5135,16 @@ function renderPerformanceDashboard() {
     setText("pAttempts", String(attempts));
     setText("pAttemptsSub", `${resets} resets recorded`);
     setText("pCostPass", money(passed ? visibleBatchCost / passed : 0));
-    setText("pFundedAccounts", String(fundedAccounts.length));
+    setText("pFundedAccounts", String(fundedAccounts));
     setText("pPaidOut", String(paidOutAccounts));
     setText("pPaidRate", paidRate.toFixed(1) + "%");
     setText("pEvalPayout", evalPayoutRate.toFixed(1) + "%");
-    setText("pSimProfit", money(simProfit));
     setText("pTotalSpent", money(totalSpent));
     setText("pPayouts", money(payouts));
     setText("pLast30", money(last30));
     setText("pLast30Sub", "Last 30 calendar days");
     setText("pMonthlyAvg", money(monthlyAvg));
-    setText("pPayoutsSim", money(payouts + simProfit));
+    setText("pPayoutsSim", money(payouts));
     setText("pRecordCount", `${entries.length} records`);
 
     const table = document.getElementById("performanceTable");
@@ -5145,7 +5163,7 @@ function renderPerformanceDashboard() {
                     const amountText = entry.amount ? money(entry.amount) : "—";
                     const quantityText = entry.entryType === "eval_purchase"
                         ? `${Number(entry.quantity || 1)} total · ${Number(entry.passed || 0)} passed · ${Number(entry.failed || 0)} failed · ${Number(entry.running || 0)} running · ${Number(entry.durationDays || 0)} days`
-                        : "—";
+                        : entry.entryType === "payout" ? `${Number(entry.quantity || 1)} funded account(s) paid out` : "—";
                     return `<tr>
                         <td>${escapeHtml(entry.occurredOn || "")}</td>
                         <td><span class="performance-pill ${typeClass}">${escapeHtml(PERFORMANCE_TYPES[entry.entryType] || entry.entryType)}</span></td>
@@ -5153,7 +5171,7 @@ function renderPerformanceDashboard() {
                         <td>${escapeHtml(quantityText)}</td>
                         <td>${escapeHtml(account ? `${account.firm} ${account.accountNumber || ""}` : "—")}</td>
                         <td>${escapeHtml(entry.note || "—")}</td>
-                        <td>${entry.entryType === "eval_purchase" ? `<button class="small-btn" onclick="editEvaluationBatch('${String(entry.id).replace(/'/g,"")}')">Edit Batch</button> ` : ""}<button class="danger-btn" onclick="deletePerformanceEntry('${String(entry.id).replace(/'/g,"")}')">Delete</button></td>
+                        <td>${entry.entryType === "eval_purchase" ? `<button class="small-btn" onclick="editEvaluationBatch('${String(entry.id).replace(/'/g,"")}')">Edit Batch</button> ` : entry.entryType === "payout" ? `<button class="small-btn" onclick="editPayoutRecord('${String(entry.id).replace(/'/g,"")}')">Edit</button> ` : ""}<button class="danger-btn" onclick="deletePerformanceEntry('${String(entry.id).replace(/'/g,"")}')">Delete</button></td>
                     </tr>`;
                 }).join("")
             }</tbody></table>`;
@@ -5203,8 +5221,6 @@ function renderPerformancePeriodReport() {
             group.spent += Number(entry.amount || 0);
         } else if (entry.entryType === "payout") {
             group.payouts += Number(entry.amount || 0);
-        } else if (entry.entryType === "sim_profit") {
-            group.sim += Number(entry.amount || 0);
         }
     });
     const rows = [...groups.values()].sort((a,b) => b.period.localeCompare(a.period));
@@ -5223,7 +5239,7 @@ function renderPerformancePeriodReport() {
             <td>${(row.passed + row.failed) ? (row.passed / (row.passed + row.failed) * 100).toFixed(1) + "%" : "—"}</td>
             <td>${money(row.spent)}</td>
             <td>${money(row.payouts)}</td>
-            <td>${money(row.payouts + row.sim - row.spent)}</td>
+            <td>${money(row.payouts - row.spent)}</td>
         </tr>`).join("")
     }</tbody></table>`;
 }
