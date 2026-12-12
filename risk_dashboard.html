@@ -1182,7 +1182,7 @@ badge.eval{
 
         <div class="card" style="margin-top:16px">
             <h2>Add Performance Record</h2>
-            <div class="notice">Record evaluation batches and other fees here. Enter any payout received and funded accounts paid out inside the Evaluation Purchase form; the payout is automatically linked to that new batch.</div>
+            <div class="notice">Add an Evaluation Purchase batch or another expense. Payout Received and Funded Accounts Paid Out are entered inside Evaluation Purchase and linked automatically to that batch.</div>
             <div class="performance-form">
                 <div class="form-group">
                     <label>Record type</label>
@@ -1203,13 +1203,16 @@ badge.eval{
                     <label>Duration (days) (optional)</label>
                     <input id="perfDuration" type="number" min="0" step="1" value="" placeholder="Optional">
                 </div>
+                <div id="perfPayoutSectionTitle" style="grid-column:1/-1;margin:4px 0 -4px;padding:10px 12px;border:1px solid var(--border-color,#334155);border-radius:8px;font-weight:700;">
+                    Payout Details · Evaluation Purchase Only
+                </div>
                 <div class="form-group" id="perfPayoutAmountGroup">
                     <label>Payout Received ($)</label>
-                    <input id="perfPayoutAmount" type="number" min="0" step="0.01" value="0" placeholder="0.00">
+                    <input id="perfPayoutAmount" type="number" min="0" step="0.01" value="0" placeholder="Enter payout received">
                 </div>
                 <div class="form-group" id="perfPaidOutGroup">
                     <label>Funded Accounts Paid Out</label>
-                    <input id="perfPaidOut" type="number" min="0" step="1" value="0" placeholder="e.g. 2">
+                    <input id="perfPaidOut" type="number" min="0" step="1" value="0" placeholder="Enter number of paid-out accounts">
                 </div>
                 <div class="form-group">
                     <label>Passed (this batch)</label>
@@ -5164,8 +5167,10 @@ function updatePerformanceForm() {
     if (batchGroup) batchGroup.style.display = type === "expense" ? "" : "none";
     const payoutAmountGroup = document.getElementById("perfPayoutAmountGroup");
     const paidOutGroup = document.getElementById("perfPaidOutGroup");
+    const payoutSectionTitle = document.getElementById("perfPayoutSectionTitle");
     if (payoutAmountGroup) payoutAmountGroup.style.display = type === "eval_purchase" ? "" : "none";
     if (paidOutGroup) paidOutGroup.style.display = type === "eval_purchase" ? "" : "none";
+    if (payoutSectionTitle) payoutSectionTitle.style.display = type === "eval_purchase" ? "" : "none";
     if (amount) amount.placeholder = "0.00";
 }
 
